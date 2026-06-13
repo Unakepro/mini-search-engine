@@ -1,0 +1,1 @@
+Current status: project skeleton. Search engine core will be implemented step by step.
