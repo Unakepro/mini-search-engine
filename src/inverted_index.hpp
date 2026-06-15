@@ -1,0 +1,26 @@
+#pragma once
+
+#include "document.hpp"
+
+#include <cstddef>
+#include <vector>
+#include <string>
+#include <unordered_map>
+
+
+struct Posting {
+    std::size_t doc_id;
+    std::size_t term_frequency;
+};
+
+class InvertedIndex {
+private:  
+    std::unordered_map<std::string, std::vector<Posting>> postings_by_term_;
+
+public:
+    void add_document(const Document& document, const std::vector<std::string>& tokens);
+
+    const std::vector<Posting>* find(const std::string& word) const;
+
+    std::size_t vocabulary_size() const;
+};
