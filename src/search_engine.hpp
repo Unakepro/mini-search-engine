@@ -1,0 +1,28 @@
+#pragma once
+
+#include "inverted_index.hpp"
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+
+struct SearchResult {
+  std::size_t doc_id;
+  double score;
+};
+
+
+class SearchEngine {
+private:
+    std::vector<Document> documents_;
+    InvertedIndex index_;
+
+public:
+    void build(const std::vector<Document>& documents);
+
+    std::vector<SearchResult> search(const std::string& query, std::size_t top_k) const;
+
+    const Document& get_document(std::size_t doc_id) const;
+};
+

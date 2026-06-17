@@ -10,4 +10,5 @@ add_executable(${PROJECT_NAME}
     src/document_loader.cpp
     src/tokenizer.cpp
     src/inverted_index.cpp
+    src/search_engine.cpp
 )
