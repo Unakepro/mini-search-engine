@@ -15,7 +15,10 @@ struct SearchResult {
 
 class SearchEngine {
 private:
-    std::vector<Document> documents_;
+    std::vector<Document> documents_; 
+    std::vector<std::size_t> document_lengths_;
+    double average_document_length_;
+  
     InvertedIndex index_;
 
 public:
