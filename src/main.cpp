@@ -53,6 +53,7 @@ int main(int argc, char* argv[]) {
         for (const auto& result : results) {
             const auto& doc = engine.get_document(result.doc_id);
             std::cout << doc.title << ' ' << result.score << '\n';
+            std::cout << result.snippet << '\n';
         }
     }
 

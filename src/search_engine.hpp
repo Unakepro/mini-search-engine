@@ -10,6 +10,7 @@
 struct SearchResult {
   std::size_t doc_id;
   double score;
+  std::string snippet;
 };
 
 

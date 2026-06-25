@@ -6,6 +6,91 @@
 #include <cmath>
 
 
+namespace {
+    std::string make_snippet(const std::string& document_body, const std::vector<std::string>& tokens) {
+        if(document_body.empty()) {
+            return std::string{};
+        }
+
+        std::string lower_text = document_body;
+
+
+        if(tokens.empty()) {
+            std::size_t start = 0;
+            std::size_t end = std::min(static_cast<std::size_t>(120), document_body.size());
+            return std::string(document_body.begin() + start, document_body.begin() + end);
+        }
+
+
+        std::transform(lower_text.begin(), lower_text.end(), lower_text.begin(),
+            [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
+
+
+        std::string candidate;
+        std::size_t max_count = 0;
+
+        std::size_t best_start = 0; 
+        std::size_t best_end = 0; 
+
+        for(std::size_t i = 0; i < tokens.size(); i++) {
+            std::size_t found = lower_text.find(tokens[i]);
+            
+            if(found != std::string::npos) { 
+                std::size_t start;
+                
+                if(found > 40) {
+                    start = found - 40;
+                }
+                else {
+                    start = 0;
+                }
+
+
+                std::size_t end = std::min(found + tokens[i].size() + static_cast<std::size_t>(80), document_body.size());
+
+
+                std::string tmp = std::string(lower_text.begin() + start, lower_text.begin() + end);
+                std::size_t count = 0;
+
+                for(std::size_t j = 0; j < tokens.size(); j++) {
+                    if(tmp.find(tokens[j]) != std::string::npos) {
+                        ++count;
+                    }
+                }
+
+                if(count > max_count) {
+                    max_count = count;
+                    candidate = std::string(document_body.begin() + start, document_body.begin() + end);
+                    
+                    best_start = start;
+                    best_end = end;
+                }
+            }
+        }
+
+        if(max_count == 0) {
+            std::size_t start = 0;
+            std::size_t end = std::min(static_cast<std::size_t>(120), document_body.size());
+            candidate = std::string(document_body.begin() + start, document_body.begin() + end);
+
+            best_start = start;
+            best_end = end;
+        }
+
+
+        if(best_start > 0) {
+            candidate = "... " + candidate;
+        }
+        if(best_end < document_body.size()) {
+            candidate = candidate + " ...";
+        }
+
+
+        return candidate;
+    }
+}
+
+
 
 void SearchEngine::build(const std::vector<Document>& documents) {
     index_ = InvertedIndex{};
@@ -34,6 +119,10 @@ void SearchEngine::build(const std::vector<Document>& documents) {
 
 std::vector<SearchResult> SearchEngine::search(const std::string& query, std::size_t top_k) const {
     auto tokens = tokenize(query);
+
+    if(tokens.empty()) {
+        return std::vector<SearchResult>{};
+    }
 
     std::unordered_map<std::size_t, double> scores;
 
@@ -66,8 +155,8 @@ std::vector<SearchResult> SearchEngine::search(const std::string& query, std::si
 
     results.reserve(scores.size());
 
-    for(const auto& [id, score]: scores) {
-        results.push_back({id, score});
+    for(const auto& [id, score]: scores) {        
+        results.push_back({id, score, make_snippet(documents_[id].body, tokens)});
     }
 
     std::sort(results.begin(), results.end(), [](const SearchResult& lhs, const SearchResult& rhs) {
