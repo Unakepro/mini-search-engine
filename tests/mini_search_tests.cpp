@@ -1,6 +1,8 @@
 #include "tokenizer.hpp"
 #include "inverted_index.hpp"
 #include "search_engine.hpp"
+#include "document_loader.hpp"
+
 
 #include <algorithm>
 #include <cassert>
@@ -8,6 +10,8 @@
 #include <string>
 #include <vector>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 
 
 namespace {
@@ -169,6 +173,7 @@ void test_search_engine_empty_query() {
     assert(results.empty());
 }
 
+
 void test_search_result_snippet() {
     SearchEngine engine;
     engine.build(make_test_documents());
@@ -184,7 +189,70 @@ void test_search_result_snippet() {
     );
 }
 
+
+void write_file(const std::filesystem::path& path, const std::string& content) {
+    std::ofstream file(path);
+    assert(file);
+    file << content;
 }
+
+
+const Document* find_document_by_title(const std::vector<Document>& documents, const std::string& title) {
+    for (const auto& document: documents) {
+        if (document.title == title) {
+            return &document;
+        }
+    }
+
+    return nullptr;
+}
+
+
+void test_document_loader_basic() {
+    namespace fs = std::filesystem;
+
+    const fs::path test_dir = fs::temp_directory_path() / "mini_search_engine_loader_test";
+
+    fs::remove_all(test_dir);
+    fs::create_directories(test_dir / "nested");
+
+    write_file(test_dir / "a.txt", "alpha cache document");
+    write_file(test_dir / "b.md", "beta graph document");
+    write_file(test_dir / "ignore.json", "this file should be ignored");
+    write_file(test_dir / "nested" / "c.txt", "nested systems document");
+
+    auto documents = load_documents(test_dir.string());
+
+    assert(documents.size() == 3);
+
+    for (std::size_t i = 0; i < documents.size(); ++i) {
+        assert(documents[i].id == i);
+        assert(!documents[i].path.empty());
+        assert(!documents[i].title.empty());
+        assert(!documents[i].body.empty());
+    }
+
+    const Document* txt_doc = find_document_by_title(documents, "a.txt");
+    assert(txt_doc != nullptr);
+    assert(txt_doc->body.find("alpha cache") != std::string::npos);
+
+    const Document* md_doc = find_document_by_title(documents, "b.md");
+    assert(md_doc != nullptr);
+    assert(md_doc->body.find("beta graph") != std::string::npos);
+
+    const Document* nested_doc = find_document_by_title(documents, "c.txt");
+    assert(nested_doc != nullptr);
+    assert(nested_doc->body.find("nested systems") != std::string::npos);
+
+    const Document* ignored_doc = find_document_by_title(documents, "ignore.json");
+    assert(ignored_doc == nullptr);
+
+    fs::remove_all(test_dir);
+}
+
+
+}
+
 
 int main() {
     test_tokenizer_basic();
@@ -194,7 +262,7 @@ int main() {
     test_search_engine_top_k();
     test_search_engine_empty_query();
     test_search_result_snippet();
-
+    test_document_loader_basic();
     
     std::cout << "All tests passed\n";
 
