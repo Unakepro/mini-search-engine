@@ -12,3 +12,18 @@ add_executable(${PROJECT_NAME}
     src/inverted_index.cpp
     src/search_engine.cpp
 )
+
+
+enable_testing()
+
+add_executable(mini_search_tests
+    tests/mini_search_tests.cpp
+    src/tokenizer.cpp
+    src/inverted_index.cpp
+    src/search_engine.cpp
+    src/document_loader.cpp
+)
+
+target_include_directories(mini_search_tests PRIVATE src)
+
+add_test(NAME mini_search_tests COMMAND mini_search_tests)
