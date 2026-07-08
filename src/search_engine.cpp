@@ -3,10 +3,57 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <cctype>
 #include <cmath>
 
 
+
 namespace {
+    bool is_whitespace(char c) {
+        return std::isspace(static_cast<unsigned char>(c));
+    }
+
+    std::string normalize_whitespace(const std::string& text) {
+        std::string result;
+        bool previous_was_space = false;
+
+        for (char c: text) {
+            if (is_whitespace(c)) {
+                if (!result.empty() && !previous_was_space) {
+                    result.push_back(' ');
+                    previous_was_space = true;
+                }
+            } 
+            else {
+                result.push_back(c);
+                previous_was_space = false;
+            }
+        }
+
+        if (!result.empty() && result.back() == ' ') {
+            result.pop_back();
+        }
+
+        return result;
+    }
+
+    std::size_t move_start_to_word_boundary(const std::string& text, std::size_t start) {
+        while (start > 0 && !is_whitespace(text[start - 1])) {
+            --start;
+        }
+
+        return start;
+    }
+
+    std::size_t move_end_to_word_boundary(const std::string& text, std::size_t end) {
+        while (end < text.size() && !is_whitespace(text[end])) {
+            ++end;
+        }
+
+        return end;
+    }
+
+
     std::string make_snippet(const std::string& document_body, const std::vector<std::string>& tokens) {
         if(document_body.empty()) {
             return std::string{};
@@ -48,6 +95,8 @@ namespace {
 
                 std::size_t end = std::min(found + tokens[i].size() + static_cast<std::size_t>(80), document_body.size());
 
+                start = move_start_to_word_boundary(document_body, start);
+                end = move_end_to_word_boundary(document_body, end);
 
                 std::string tmp = std::string(lower_text.begin() + start, lower_text.begin() + end);
                 std::size_t count = 0;
@@ -60,7 +109,7 @@ namespace {
 
                 if(count > max_count) {
                     max_count = count;
-                    candidate = std::string(document_body.begin() + start, document_body.begin() + end);
+                    candidate = normalize_whitespace(std::string(document_body.begin() + start, document_body.begin() + end));
                     
                     best_start = start;
                     best_end = end;
@@ -71,7 +120,7 @@ namespace {
         if(max_count == 0) {
             std::size_t start = 0;
             std::size_t end = std::min(static_cast<std::size_t>(120), document_body.size());
-            candidate = std::string(document_body.begin() + start, document_body.begin() + end);
+            candidate = normalize_whitespace(std::string(document_body.begin() + start, document_body.begin() + end));
 
             best_start = start;
             best_end = end;
