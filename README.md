@@ -6,7 +6,6 @@ A C++20 local search engine with an inverted index, BM25 ranking, snippets, benc
 
 ## Demo
 
-<!-- Optional: add a GIF or short video here later. -->
 <!-- Example: ![Demo](docs/demo/search_demo.gif) -->
 
 A short demo can show a query, BM25-ranked results, snippets, and benchmark timings.
