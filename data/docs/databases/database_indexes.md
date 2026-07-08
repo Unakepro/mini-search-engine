@@ -1,0 +1,23 @@
+# Database Indexes
+
+A database index is an auxiliary data structure that helps a query find rows without scanning an entire table. The index stores selected column values together with references to the rows or pages where matching data lives. In a search engine, an inverted index plays a similar role by mapping terms to documents. Both designs trade additional storage and write cost for faster retrieval.
+
+The most common general-purpose database index is the B-tree or one of its variants. A B-tree keeps keys sorted and stores many keys per page, which makes it efficient on storage devices and in the operating system page cache. A lookup starts at the root, chooses a child range, and continues until it reaches a leaf page. Because each page holds many keys, the tree height remains small even for large tables. Range queries also work well because adjacent keys are stored in order.
+
+Hash indexes serve equality lookups but do not support ordered traversal. They can be excellent for queries such as finding a session by token or a cache entry by key. They are less useful for predicates like "created after this timestamp" or "price between two values" because the hash destroys ordering. Choosing between a hash index and a B-tree is therefore a question about query shape, not only lookup speed.
+
+Composite indexes include multiple columns in a defined order. An index on `(tenant_id, created_at)` can narrow data by tenant and then scan a time range inside that tenant. The order matters: the same index may not help a query that filters only by `created_at`. This is why database tuning starts by examining real query predicates, sort order, and cardinality. An index that looks reasonable in isolation may be invisible to the optimizer.
+
+Selectivity measures how much an index narrows the search. A column with many distinct values, such as an email address, is highly selective. A boolean column is usually not. Low-selectivity indexes can still help when combined with other predicates or when the index covers every column needed by the query. A covering index avoids fetching the base table, reducing storage reads and memory pressure.
+
+Indexes are not free. Every insert, update, and delete may need to change one or more index structures. That extra work can reduce write throughput and increase replication lag. Index pages also occupy memory in the buffer cache, competing with table data and other indexes. A system with too many indexes may perform well on individual reads but poorly under mixed workload because each write has a large maintenance cost.
+
+Query optimization depends heavily on index statistics. The optimizer estimates how many rows a predicate will match and chooses between an index lookup, a sequential scan, a join strategy, or a sort. Stale statistics can make the optimizer choose a plan with terrible latency. For example, if the database thinks a filter is selective when it is not, it may perform thousands of random index lookups instead of scanning a compact range.
+
+Inverted indexes specialize this idea for text retrieval. Instead of mapping column values to rows, they map terms to posting lists of documents. A posting may include frequency, positions, and field information. Query processing intersects or scores those posting lists, then a ranking function orders results. This structure is why a search engine can find documents containing "cache consistency" without opening every document file.
+
+Modern systems often use partial, expression, and specialized indexes. A partial index stores only rows matching a predicate, such as active accounts or unprocessed jobs. An expression index stores the result of a function, such as a normalized email address. Spatial, full-text, and vector indexes support data types that do not fit simple scalar ordering. Each one improves a particular retrieval pattern while adding operational complexity.
+
+Good index design is empirical. Engineers inspect slow queries, look at execution plans, measure latency before and after a change, and remove indexes that no longer pay for themselves. The right index makes a query faster because it matches the way the application searches, filters, joins, and orders data. The wrong index is just extra storage with a maintenance bill.
+
+Operationally, indexes need lifecycle management. A new index may be built in the background so normal transactions continue, then made visible after validation. Replicas need time to receive the additional storage, and caches may warm slowly after the planner begins using the new access path. Dropping an index should be just as deliberate, because a rarely used query can still be important during an incident or reporting window.
