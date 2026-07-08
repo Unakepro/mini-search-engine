@@ -1,6 +1,6 @@
 # Mini Search Engine
 
-A C++20 local search engine with an inverted index, BM25 ranking, snippets, benchmarks, tests, and a sample technical txt files.
+A C++20 local search engine with an inverted index, BM25 ranking, snippets, benchmarks, tests, and a sample technical txt files
 
 [![CI](https://github.com/Unakepro/mini-search-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Unakepro/mini-search-engine/actions/workflows/ci.yml)
 
