@@ -156,6 +156,10 @@ void SearchEngine::build(const std::vector<Document>& documents) {
 }
 
 std::vector<SearchResult> SearchEngine::search(const std::string& query, std::size_t top_k) const {
+    if (top_k == 0) {
+        return {};
+    }
+
     auto tokens = tokenize(query);
 
     if (tokens.empty()) {
@@ -201,15 +205,21 @@ std::vector<SearchResult> SearchEngine::search(const std::string& query, std::si
         results.push_back({id, score, make_snippet(documents_[id].body, tokens)});
     }
 
-    std::sort(results.begin(), results.end(), [](const SearchResult& lhs, const SearchResult& rhs) {
+    const auto ranks_before = [](const SearchResult& lhs, const SearchResult& rhs) {
         if (lhs.score == rhs.score) {
             return lhs.doc_id < rhs.doc_id;
         }
         return lhs.score > rhs.score;
-    });
+    };
 
     if (results.size() > top_k) {
+        const auto middle =
+            results.begin() + static_cast<std::vector<SearchResult>::difference_type>(top_k);
+
+        std::partial_sort(results.begin(), middle, results.end(), ranks_before);
         results.resize(top_k);
+    } else {
+        std::sort(results.begin(), results.end(), ranks_before);
     }
 
     return results;

@@ -207,6 +207,43 @@ TEST_CASE("Search engine limits results to top k", "[search]") {
     CHECK(top_one[0].score > 0.0);
 }
 
+TEST_CASE("Top-k results equal the prefix of the complete ranking", "[search]") {
+    SearchEngine engine;
+    engine.build({{"first.md", "first.md", "cache cache cache systems"},
+                  {"second.md", "second.md", "cache cache storage"},
+                  {"third.md", "third.md", "cache consistency"},
+                  {"fourth.md", "fourth.md", "cache cache cache cache eviction"},
+                  {"fifth.md", "fifth.md", "cache invalidation replication"}});
+
+    const auto all_results = engine.search("cache", 100);
+    REQUIRE(all_results.size() == 5);
+
+    for (std::size_t top_k = 1; top_k < all_results.size(); ++top_k) {
+        const auto limited_results = engine.search("cache", top_k);
+        REQUIRE(limited_results.size() == top_k);
+
+        for (std::size_t position = 0; position < top_k; ++position) {
+            CHECK(limited_results[position].doc_id == all_results[position].doc_id);
+            CHECK(limited_results[position].score == all_results[position].score);
+            CHECK(limited_results[position].snippet == all_results[position].snippet);
+        }
+    }
+}
+
+TEST_CASE("Top-k selection preserves document ID ordering across a score tie", "[search]") {
+    SearchEngine engine;
+    engine.build({{"first.md", "first.md", "cache systems"},
+                  {"second.md", "second.md", "cache systems"},
+                  {"third.md", "third.md", "cache systems"},
+                  {"fourth.md", "fourth.md", "cache systems"}});
+
+    const auto results = engine.search("cache", 2);
+
+    REQUIRE(results.size() == 2);
+    CHECK(results[0].doc_id == 0);
+    CHECK(results[1].doc_id == 1);
+}
+
 TEST_CASE("Search engine handles zero and oversized top-k limits", "[search]") {
     SearchEngine engine;
     engine.build(make_test_documents());
