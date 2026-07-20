@@ -61,6 +61,16 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "MINI_SEARCH_ENABLE_CLANG_TIDY": "ON"
       }
+    },
+    {
+      "name": "benchmarks",
+      "displayName": "Benchmarks",
+      "description": "Optimized standalone benchmark build",
+      "inherits": "release",
+      "cacheVariables": {
+        "BUILD_TESTING": "OFF",
+        "MINI_SEARCH_BUILD_BENCHMARKS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -83,6 +93,11 @@
     {
       "name": "tidy",
       "configurePreset": "tidy"
+    },
+    {
+      "name": "benchmarks",
+      "configurePreset": "benchmarks",
+      "targets": ["search_benchmarks"]
     }
   ],
   "testPresets": [

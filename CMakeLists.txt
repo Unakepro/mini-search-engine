@@ -8,6 +8,7 @@ option(MINI_SEARCH_WARNINGS_AS_ERRORS "Treat project compiler warnings as errors
 option(MINI_SEARCH_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(MINI_SEARCH_ENABLE_CLANG_TIDY "Run clang-tidy while compiling project targets" OFF)
 option(MINI_SEARCH_ENABLE_COVERAGE "Enable Clang source coverage instrumentation" OFF)
+option(MINI_SEARCH_BUILD_BENCHMARKS "Build the standalone benchmark executable" OFF)
 
 add_library(mini_search_project_options INTERFACE)
 target_compile_features(mini_search_project_options INTERFACE cxx_std_20)
@@ -101,6 +102,28 @@ mini_search_enable_clang_tidy(${PROJECT_NAME})
 
 include(CTest)
 
+if(BUILD_TESTING OR MINI_SEARCH_BUILD_BENCHMARKS)
+    add_library(search_benchmark_support STATIC
+        benchmarks/benchmark_options.cpp
+        benchmarks/benchmark_statistics.cpp
+        benchmarks/corpus_generator.cpp
+    )
+    target_include_directories(
+        search_benchmark_support
+        PUBLIC
+            ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    target_link_libraries(search_benchmark_support PUBLIC mini_search_project_options)
+    mini_search_enable_clang_tidy(search_benchmark_support)
+endif()
+
+if(MINI_SEARCH_BUILD_BENCHMARKS)
+    add_executable(search_benchmarks benchmarks/search_benchmark.cpp)
+    target_link_libraries(search_benchmarks PRIVATE search_core search_benchmark_support)
+    mini_search_enable_clang_tidy(search_benchmarks)
+endif()
+
 if(BUILD_TESTING)
     include(FetchContent)
 
@@ -114,13 +137,16 @@ if(BUILD_TESTING)
     FetchContent_MakeAvailable(Catch2)
 
     add_executable(mini_search_tests
+        tests/benchmark_options_tests.cpp
+        tests/benchmark_statistics_tests.cpp
         tests/mini_search_tests.cpp
         tests/cli_options_tests.cpp
+        tests/corpus_generator_tests.cpp
     )
 
     target_link_libraries(
         mini_search_tests
-        PRIVATE search_core search_cli Catch2::Catch2WithMain
+        PRIVATE search_core search_cli search_benchmark_support Catch2::Catch2WithMain
     )
     mini_search_enable_clang_tidy(mini_search_tests)
 

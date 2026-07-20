@@ -82,6 +82,22 @@ The inverted index maps terms to documents and term frequencies. BM25 scores mat
 
 Query time includes ranking and snippet generation.
 
+## Benchmark Harness
+
+The standalone Release benchmark uses deterministic, in-memory synthetic corpora so search
+measurements are not mixed with filesystem timing:
+
+```bash
+cmake --preset benchmarks
+cmake --build --preset benchmarks --parallel 2
+./build/benchmarks/search_benchmarks small --warmup 5 --iterations 30
+```
+
+Available profiles are `small` (100 documents, 1 MiB), `medium` (1,000 documents, 10 MiB),
+and `large` (10,000 documents, 100 MiB). The large profile is intentionally opt-in. The harness
+warms up indexing and queries before reporting minimum, median, p95, and maximum latency. Result
+checksums verify that every measured query returns equivalent output.
+
 ## Sample Corpus
 
 `data/docs` contains 20 Markdown documents across algorithms, systems, databases, networking, security, and machine learning.

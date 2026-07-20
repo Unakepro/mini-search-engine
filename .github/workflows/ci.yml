@@ -40,6 +40,7 @@ jobs:
         run: >-
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DMINI_SEARCH_BUILD_BENCHMARKS=ON
           -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
 
       - name: Build
@@ -47,6 +48,10 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      - name: Benchmark smoke test
+        if: matrix.compiler == 'clang' && matrix.build_type == 'Release'
+        run: ./build/search_benchmarks small --warmup 1 --iterations 3
 
   sanitizers:
     name: ASan and UBSan
@@ -88,7 +93,9 @@ jobs:
           sudo apt-get install --yes clang-format
 
       - name: Check formatting
-        run: clang-format --dry-run --Werror src/*.cpp src/*.hpp tests/*.cpp
+        run: >-
+          clang-format --dry-run --Werror
+          src/*.cpp src/*.hpp tests/*.cpp benchmarks/*.cpp benchmarks/*.hpp
 
   static-analysis:
     name: clang-tidy
