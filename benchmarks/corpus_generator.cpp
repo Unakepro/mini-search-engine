@@ -56,6 +56,19 @@ std::string make_document_body(std::size_t document_index, std::size_t target_by
 
     std::string body = "# Synthetic " + std::string(topic_names[topic_index]) + " document " +
                        std::to_string(document_index) + "\n\n";
+    body.append(benchmark_common_term);
+
+    if (document_index % benchmark_medium_term_stride == 0U) {
+        body.push_back(' ');
+        body.append(benchmark_medium_term);
+    }
+
+    if (document_index % benchmark_rare_term_stride == 0U) {
+        body.push_back(' ');
+        body.append(benchmark_rare_term);
+    }
+
+    body.append("\n\n");
     body.reserve(target_bytes);
 
     std::size_t word_index = 0;

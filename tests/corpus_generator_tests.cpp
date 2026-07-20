@@ -1,4 +1,5 @@
 #include "corpus_generator.hpp"
+#include "search_engine.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexcept>
@@ -36,4 +37,15 @@ TEST_CASE("Benchmark corpus generation is deterministic and matches its profile"
     CHECK(first.front().title == "synthetic_0_databases.md");
     CHECK(first.front().body == second.front().body);
     CHECK(first.front().body.find("database") != std::string::npos);
+}
+
+TEST_CASE("Benchmark corpus provides controlled query frequencies") {
+    const auto documents = generate_benchmark_corpus(BenchmarkCorpusSize::small);
+    SearchEngine engine;
+    engine.build(documents);
+
+    CHECK(engine.search(std::string(benchmark_common_term), 1'000U).size() == 100U);
+    CHECK(engine.search(std::string(benchmark_medium_term), 1'000U).size() == 10U);
+    CHECK(engine.search(std::string(benchmark_rare_term), 1'000U).size() == 1U);
+    CHECK(engine.search(std::string(benchmark_missing_term), 1'000U).empty());
 }
