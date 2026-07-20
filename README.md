@@ -97,8 +97,11 @@ Available profiles are `small` (100 documents, 1 MiB), `medium` (1,000 documents
 and `large` (10,000 documents, 100 MiB). The large profile is intentionally opt-in. The harness
 warms up indexing and queries before reporting minimum, median, p95, and maximum latency. Result
 checksums verify that every measured query returns equivalent output. Query scenarios cover rare
-(1%), medium-frequency (10%), common (100%), multi-term, and no-match searches at top-k values of
+(1%), moderate-frequency (10%), common (100%), multi-term, and no-match searches at top-k values of
 1, 10, and 100.
+
+See the [pre-optimization baseline](docs/benchmarks/pre_optimization_baseline.md) for the complete
+small and medium results, environment metadata, and methodology.
 
 ## Sample Corpus
 
