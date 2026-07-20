@@ -148,8 +148,8 @@ void SearchEngine::build(const std::vector<Document>& documents) {
     }
 
     if (!document_lengths_.empty()) {
-        average_document_length_ =
-            static_cast<double>(total_document_length) / document_lengths_.size();
+        average_document_length_ = static_cast<double>(total_document_length) /
+                                   static_cast<double>(document_lengths_.size());
     } else {
         average_document_length_ = 0.0;
     }
@@ -181,11 +181,14 @@ std::vector<SearchResult> SearchEngine::search(const std::string& query, std::si
                                           (document_frequency + 0.5));
 
             for (const auto& posting : *postings) {
-                std::size_t tf = posting.term_frequency;
-                std::size_t dl = document_lengths_[posting.doc_id];
+                const double term_frequency = static_cast<double>(posting.term_frequency);
+                const double document_length =
+                    static_cast<double>(document_lengths_[posting.doc_id]);
 
                 scores[posting.doc_id] +=
-                    idf * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / average_document_length_));
+                    idf * (term_frequency * (k1 + 1.0)) /
+                    (term_frequency +
+                     k1 * (1.0 - b + b * document_length / average_document_length_));
             }
         }
     }

@@ -22,7 +22,7 @@ std::vector<std::string> collect_arguments(int argc, char* argv[]) {
 }
 
 int run_search(const CliOptions& options) {
-    std::cout << "Mini Search Engine started\n" << std::endl;
+    std::cout << "Mini Search Engine started\n\n";
 
     const auto load_start = std::chrono::steady_clock::now();
     const auto files = load_documents(options.docs_dir);
@@ -76,28 +76,32 @@ int run_search(const CliOptions& options) {
 } // namespace
 
 int main(int argc, char* argv[]) {
-    const std::string_view program_name =
-        argc > 0 && argv[0] != nullptr ? argv[0] : "search_engine";
-
-    CliOptions options;
-
     try {
-        options = parse_cli_options(collect_arguments(argc, argv));
-    } catch (const std::invalid_argument& error) {
-        std::cerr << "Error: " << error.what() << "\n\n";
-        std::cerr << cli_usage(program_name);
-        return 2;
-    }
+        const std::string_view program_name =
+            argc > 0 && argv[0] != nullptr ? argv[0] : "search_engine";
 
-    if (options.help_requested) {
-        std::cout << cli_usage(program_name);
-        return 0;
-    }
+        CliOptions options;
 
-    try {
+        try {
+            options = parse_cli_options(collect_arguments(argc, argv));
+        } catch (const std::invalid_argument& error) {
+            std::cerr << "Error: " << error.what() << "\n\n";
+            std::cerr << cli_usage(program_name);
+            return 2;
+        }
+
+        if (options.help_requested) {
+            std::cout << cli_usage(program_name);
+            return 0;
+        }
+
         return run_search(options);
+
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << '\n';
+        return 1;
+    } catch (...) {
+        std::cerr << "Error: unknown failure\n";
         return 1;
     }
 }
