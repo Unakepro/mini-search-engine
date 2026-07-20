@@ -3,10 +3,9 @@
 #include "document.hpp"
 
 #include <cstddef>
-#include <vector>
 #include <string>
 #include <unordered_map>
-
+#include <vector>
 
 struct Posting {
     DocumentId doc_id;
@@ -14,10 +13,10 @@ struct Posting {
 };
 
 class InvertedIndex {
-private:  
+  private:
     std::unordered_map<std::string, std::vector<Posting>> postings_by_term_;
 
-public:
+  public:
     void add_document(DocumentId doc_id, const std::vector<std::string>& tokens);
 
     const std::vector<Posting>* find(const std::string& word) const;

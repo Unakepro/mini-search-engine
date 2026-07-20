@@ -1,17 +1,17 @@
-#include "tokenizer.hpp"
+#include "document_loader.hpp"
 #include "inverted_index.hpp"
 #include "search_engine.hpp"
-#include "document_loader.hpp"
-
-#include <catch2/catch_test_macros.hpp>
+#include "tokenizer.hpp"
 
 #include <algorithm>
+#include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
-
 
 namespace {
 
@@ -19,9 +19,8 @@ bool contains(const std::vector<std::string>& values, const std::string& target)
     return std::find(values.begin(), values.end(), target) != values.end();
 }
 
-
 const Posting* find_posting(const std::vector<Posting>& postings, DocumentId doc_id) {
-    for (const auto& posting: postings) {
+    for (const auto& posting : postings) {
         if (posting.doc_id == doc_id) {
             return &posting;
         }
@@ -30,22 +29,14 @@ const Posting* find_posting(const std::vector<Posting>& postings, DocumentId doc
     return nullptr;
 }
 
-
 std::vector<Document> make_test_documents() {
-    return {
-        {
-            "cache.md",
-            "cache.md",
-            "distributed cache systems use cache consistency, replication, invalidation, and eviction policies."
-        },
-        {
-            "algorithms.md",
-            "algorithms.md",
-            "graph algorithm examples include graph traversal, shortest path search, nodes, and edges."
-        }
-    };
+    return {{"cache.md", "cache.md",
+             "distributed cache systems use cache consistency, replication, invalidation, and "
+             "eviction policies."},
+            {"algorithms.md", "algorithms.md",
+             "graph algorithm examples include graph traversal, shortest path search, nodes, and "
+             "edges."}};
 }
-
 
 void write_file(const std::filesystem::path& path, const std::string& content) {
     std::ofstream file(path);
@@ -55,9 +46,16 @@ void write_file(const std::filesystem::path& path, const std::string& content) {
     REQUIRE(file.good());
 }
 
+std::filesystem::path reset_test_directory(std::string_view name) {
+    const auto path = std::filesystem::temp_directory_path() / name;
+    std::filesystem::remove_all(path);
+    std::filesystem::create_directories(path);
+    return path;
+}
 
-const Document* find_document_by_title(const std::vector<Document>& documents, const std::string& title) {
-    for (const auto& document: documents) {
+const Document* find_document_by_title(const std::vector<Document>& documents,
+                                       const std::string& title) {
+    for (const auto& document : documents) {
         if (document.title == title) {
             return &document;
         }
@@ -66,8 +64,7 @@ const Document* find_document_by_title(const std::vector<Document>& documents, c
     return nullptr;
 }
 
-}
-
+} // namespace
 
 TEST_CASE("Tokenizer normalizes technical text", "[tokenizer]") {
     auto tokens = tokenize("Graph algorithms, C++ and C# are quite useful.");
@@ -83,6 +80,20 @@ TEST_CASE("Tokenizer normalizes technical text", "[tokenizer]") {
     CHECK_FALSE(contains(tokens, "are"));
 }
 
+TEST_CASE("Tokenizer ignores empty input, punctuation, and short words", "[tokenizer]") {
+    CHECK(tokenize("").empty());
+    CHECK(tokenize("! , . --").empty());
+    CHECK(tokenize("a I the and or").empty());
+}
+
+TEST_CASE("Tokenizer preserves repeated and technical terms", "[tokenizer]") {
+    const auto tokens = tokenize("Cache cache node_id C++ C#");
+
+    CHECK(std::count(tokens.begin(), tokens.end(), "cache") == 2);
+    CHECK(contains(tokens, "node_id"));
+    CHECK(contains(tokens, "c++"));
+    CHECK(contains(tokens, "c#"));
+}
 
 TEST_CASE("Inverted index stores postings and frequencies", "[index]") {
     InvertedIndex index;
@@ -125,6 +136,20 @@ TEST_CASE("Inverted index stores postings and frequencies", "[index]") {
     CHECK(banana_postings == nullptr);
 }
 
+TEST_CASE("Inverted index reports vocabulary size", "[index]") {
+    InvertedIndex index;
+
+    CHECK(index.vocabulary_size() == 0);
+
+    index.add_document(0, {"cache", "cache", "systems"});
+    CHECK(index.vocabulary_size() == 2);
+
+    index.add_document(1, {"systems", "graph"});
+    CHECK(index.vocabulary_size() == 3);
+
+    index.add_document(2, {});
+    CHECK(index.vocabulary_size() == 3);
+}
 
 TEST_CASE("Search engine ranks matching documents", "[search]") {
     SearchEngine engine;
@@ -143,7 +168,6 @@ TEST_CASE("Search engine ranks matching documents", "[search]") {
     CHECK(graph_results[0].score > 0.0);
 }
 
-
 TEST_CASE("Search engine returns no unmatched documents", "[search]") {
     SearchEngine engine;
     engine.build(make_test_documents());
@@ -153,6 +177,21 @@ TEST_CASE("Search engine returns no unmatched documents", "[search]") {
     CHECK(results.empty());
 }
 
+TEST_CASE("Search engine handles an empty collection", "[search]") {
+    SearchEngine engine;
+    engine.build({});
+
+    CHECK(engine.search("cache", 5).empty());
+    CHECK_THROWS_AS(engine.get_document(0), std::out_of_range);
+}
+
+TEST_CASE("Search engine handles documents without searchable terms", "[search]") {
+    SearchEngine engine;
+    engine.build({{"empty.md", "empty.md", ""}, {"stop-words.md", "stop-words.md", "the and or"}});
+
+    CHECK(engine.search("cache", 5).empty());
+    CHECK(engine.search("the", 5).empty());
+}
 
 TEST_CASE("Search engine limits results to top k", "[search]") {
     SearchEngine engine;
@@ -168,6 +207,53 @@ TEST_CASE("Search engine limits results to top k", "[search]") {
     CHECK(top_one[0].score > 0.0);
 }
 
+TEST_CASE("Search engine handles zero and oversized top-k limits", "[search]") {
+    SearchEngine engine;
+    engine.build(make_test_documents());
+
+    CHECK(engine.search("cache graph", 0).empty());
+    CHECK(engine.search("cache graph", 100).size() == 2);
+}
+
+TEST_CASE("Search engine rebuild replaces previous state", "[search]") {
+    SearchEngine engine;
+    engine.build({{"cache.md", "cache.md", "cache systems"}});
+    REQUIRE_FALSE(engine.search("cache", 5).empty());
+
+    engine.build({{"graph.md", "graph.md", "graph algorithms"}});
+
+    CHECK(engine.search("cache", 5).empty());
+    const auto graph_results = engine.search("graph", 5);
+    REQUIRE(graph_results.size() == 1);
+    CHECK(graph_results[0].doc_id == 0);
+}
+
+TEST_CASE("Search engine breaks equal-score ties by document ID", "[search]") {
+    SearchEngine engine;
+    engine.build({{"first.md", "first.md", "cache"},
+                  {"second.md", "second.md", "cache"},
+                  {"third.md", "third.md", "cache"}});
+
+    const auto results = engine.search("cache", 10);
+
+    REQUIRE(results.size() == 3);
+    CHECK(results[0].doc_id == 0);
+    CHECK(results[1].doc_id == 1);
+    CHECK(results[2].doc_id == 2);
+}
+
+TEST_CASE("Repeated query terms preserve result ordering", "[search]") {
+    SearchEngine engine;
+    engine.build(make_test_documents());
+
+    const auto single_term = engine.search("cache", 10);
+    const auto repeated_term = engine.search("cache cache", 10);
+
+    REQUIRE(single_term.size() == repeated_term.size());
+    for (std::size_t position = 0; position < single_term.size(); ++position) {
+        CHECK(single_term[position].doc_id == repeated_term[position].doc_id);
+    }
+}
 
 TEST_CASE("Search engine ignores queries containing only stop words", "[search]") {
     SearchEngine engine;
@@ -178,7 +264,6 @@ TEST_CASE("Search engine ignores queries containing only stop words", "[search]"
     CHECK(results.empty());
 }
 
-
 TEST_CASE("Search before build is safe", "[search]") {
     SearchEngine engine;
 
@@ -187,14 +272,11 @@ TEST_CASE("Search before build is safe", "[search]") {
     CHECK(results.empty());
 }
 
-
 TEST_CASE("Search engine assigns document IDs internally", "[search]") {
     SearchEngine engine;
 
-    engine.build({
-        {"first.md", "first.md", "cache systems"},
-        {"second.md", "second.md", "graph algorithms"}
-    });
+    engine.build({{"first.md", "first.md", "cache systems"},
+                  {"second.md", "second.md", "graph algorithms"}});
 
     auto results = engine.search("graph", 5);
 
@@ -203,6 +285,12 @@ TEST_CASE("Search engine assigns document IDs internally", "[search]") {
     CHECK(engine.get_document(results[0].doc_id).title == "second.md");
 }
 
+TEST_CASE("Document lookup rejects an invalid ID", "[search]") {
+    SearchEngine engine;
+    engine.build(make_test_documents());
+
+    CHECK_THROWS_AS(engine.get_document(2), std::out_of_range);
+}
 
 TEST_CASE("Search results include a matching snippet", "[search][snippet]") {
     SearchEngine engine;
@@ -213,19 +301,30 @@ TEST_CASE("Search results include a matching snippet", "[search][snippet]") {
     REQUIRE_FALSE(results.empty());
     REQUIRE_FALSE(results[0].snippet.empty());
 
-    CHECK((
-        results[0].snippet.find("cache") != std::string::npos ||
-        results[0].snippet.find("consistency") != std::string::npos
-    ));
+    CHECK((results[0].snippet.find("cache") != std::string::npos ||
+           results[0].snippet.find("consistency") != std::string::npos));
 }
 
+TEST_CASE("Search snippets normalize whitespace and mark omitted text", "[search][snippet]") {
+    SearchEngine engine;
+    engine.build({{"long.md", "long.md",
+                   "prefix words that make the document long enough to omit its beginning and "
+                   "then\n\tcache consistency appears with useful context followed by enough "
+                   "additional words to omit the ending of this document from the snippet"}});
+
+    const auto results = engine.search("cache consistency", 1);
+
+    REQUIRE(results.size() == 1);
+    CHECK(results[0].snippet.starts_with("... "));
+    CHECK(results[0].snippet.ends_with(" ..."));
+    CHECK(results[0].snippet.find('\n') == std::string::npos);
+    CHECK(results[0].snippet.find('\t') == std::string::npos);
+}
 
 TEST_CASE("Document loader reads supported files recursively", "[loader]") {
     namespace fs = std::filesystem;
 
-    const fs::path test_dir = fs::temp_directory_path() / "mini_search_engine_loader_test";
-
-    fs::remove_all(test_dir);
+    const fs::path test_dir = reset_test_directory("mini_search_engine_loader_test");
     fs::create_directories(test_dir / "nested");
 
     write_file(test_dir / "a.txt", "alpha cache document");
@@ -237,7 +336,7 @@ TEST_CASE("Document loader reads supported files recursively", "[loader]") {
 
     REQUIRE(documents.size() == 3);
 
-    for (const auto& document: documents) {
+    for (const auto& document : documents) {
         CHECK_FALSE(document.path.empty());
         CHECK_FALSE(document.title.empty());
         CHECK_FALSE(document.body.empty());
@@ -257,6 +356,49 @@ TEST_CASE("Document loader reads supported files recursively", "[loader]") {
 
     const Document* ignored_doc = find_document_by_title(documents, "ignore.json");
     CHECK(ignored_doc == nullptr);
+
+    fs::remove_all(test_dir);
+}
+
+TEST_CASE("Document loader returns an empty collection for an empty directory", "[loader]") {
+    namespace fs = std::filesystem;
+
+    const fs::path test_dir = reset_test_directory("mini_search_engine_empty_loader_test");
+
+    CHECK(load_documents(test_dir.string()).empty());
+
+    fs::remove_all(test_dir);
+}
+
+TEST_CASE("Document loader rejects missing directories and regular files", "[loader]") {
+    namespace fs = std::filesystem;
+
+    const fs::path test_dir = reset_test_directory("mini_search_engine_invalid_loader_test");
+    const fs::path regular_file = test_dir / "document.txt";
+    write_file(regular_file, "cache");
+
+    CHECK_THROWS_AS(load_documents((test_dir / "missing").string()), std::runtime_error);
+    CHECK_THROWS_AS(load_documents(regular_file.string()), std::runtime_error);
+
+    fs::remove_all(test_dir);
+}
+
+TEST_CASE("Document loader preserves empty files and deterministic ordering", "[loader]") {
+    namespace fs = std::filesystem;
+
+    const fs::path test_dir = reset_test_directory("mini_search_engine_order_loader_test");
+    write_file(test_dir / "b.txt", "beta");
+    write_file(test_dir / "a.md", "alpha");
+    write_file(test_dir / "empty.txt", "");
+    write_file(test_dir / "ignored.MD", "uppercase extensions are unsupported");
+
+    const auto documents = load_documents(test_dir.string());
+
+    REQUIRE(documents.size() == 3);
+    CHECK(documents[0].title == "a.md");
+    CHECK(documents[1].title == "b.txt");
+    CHECK(documents[2].title == "empty.txt");
+    CHECK(documents[2].body.empty());
 
     fs::remove_all(test_dir);
 }

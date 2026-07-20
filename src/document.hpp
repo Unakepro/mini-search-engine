@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <string>
 
-
 using DocumentId = std::size_t;
 
 struct Document {

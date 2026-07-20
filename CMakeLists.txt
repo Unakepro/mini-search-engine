@@ -1,18 +1,103 @@
 cmake_minimum_required(VERSION 3.24)
 project(search_engine LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_executable(${PROJECT_NAME} 
-    src/main.cpp
+option(MINI_SEARCH_WARNINGS_AS_ERRORS "Treat project compiler warnings as errors" OFF)
+option(MINI_SEARCH_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(MINI_SEARCH_ENABLE_CLANG_TIDY "Run clang-tidy while compiling project targets" OFF)
+option(MINI_SEARCH_ENABLE_COVERAGE "Enable Clang source coverage instrumentation" OFF)
+
+add_library(mini_search_project_options INTERFACE)
+target_compile_features(mini_search_project_options INTERFACE cxx_std_20)
+
+if(MSVC)
+    target_compile_options(mini_search_project_options INTERFACE /W4 /permissive-)
+
+    if(MINI_SEARCH_WARNINGS_AS_ERRORS)
+        target_compile_options(mini_search_project_options INTERFACE /WX)
+    endif()
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(
+        mini_search_project_options
+        INTERFACE
+            -Wall
+            -Wextra
+            -Wpedantic
+            -Wconversion
+            -Wshadow
+    )
+
+    if(MINI_SEARCH_WARNINGS_AS_ERRORS)
+        target_compile_options(mini_search_project_options INTERFACE -Werror)
+    endif()
+endif()
+
+if(MINI_SEARCH_ENABLE_SANITIZERS)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(
+            mini_search_project_options
+            INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer
+        )
+        target_link_options(
+            mini_search_project_options
+            INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer
+        )
+    else()
+        message(FATAL_ERROR "Sanitizers are only configured for GCC and Clang")
+    endif()
+endif()
+
+if(MINI_SEARCH_ENABLE_COVERAGE)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(
+            mini_search_project_options
+            INTERFACE -fprofile-instr-generate -fcoverage-mapping
+        )
+        target_link_options(
+            mini_search_project_options
+            INTERFACE -fprofile-instr-generate
+        )
+    else()
+        message(FATAL_ERROR "Coverage instrumentation is only configured for Clang")
+    endif()
+endif()
+
+if(MINI_SEARCH_ENABLE_CLANG_TIDY)
+    find_program(MINI_SEARCH_CLANG_TIDY_EXECUTABLE NAMES clang-tidy REQUIRED)
+endif()
+
+function(mini_search_enable_clang_tidy target_name)
+    if(MINI_SEARCH_ENABLE_CLANG_TIDY)
+        set_target_properties(
+            ${target_name}
+            PROPERTIES
+                CXX_CLANG_TIDY
+                    "${MINI_SEARCH_CLANG_TIDY_EXECUTABLE};--config-file=${CMAKE_CURRENT_SOURCE_DIR}/.clang-tidy"
+        )
+    endif()
+endfunction()
+
+add_library(search_core STATIC
     src/document_loader.cpp
     src/tokenizer.cpp
     src/inverted_index.cpp
     src/search_engine.cpp
 )
 
+target_include_directories(search_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(search_core PUBLIC mini_search_project_options)
+mini_search_enable_clang_tidy(search_core)
+
+add_library(search_cli STATIC src/cli_options.cpp)
+target_include_directories(search_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(search_cli PUBLIC mini_search_project_options)
+mini_search_enable_clang_tidy(search_cli)
+
+add_executable(${PROJECT_NAME} src/main.cpp)
+target_link_libraries(${PROJECT_NAME} PRIVATE search_core search_cli)
+mini_search_enable_clang_tidy(${PROJECT_NAME})
 
 include(CTest)
 
@@ -30,16 +115,23 @@ if(BUILD_TESTING)
 
     add_executable(mini_search_tests
         tests/mini_search_tests.cpp
-        src/tokenizer.cpp
-        src/inverted_index.cpp
-        src/search_engine.cpp
-        src/document_loader.cpp
+        tests/cli_options_tests.cpp
     )
 
-    target_include_directories(mini_search_tests PRIVATE src)
-    target_link_libraries(mini_search_tests PRIVATE Catch2::Catch2WithMain)
+    target_link_libraries(
+        mini_search_tests
+        PRIVATE search_core search_cli Catch2::Catch2WithMain
+    )
+    mini_search_enable_clang_tidy(mini_search_tests)
 
     list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
     include(Catch)
     catch_discover_tests(mini_search_tests)
+
+    add_test(
+        NAME cli_integration
+        COMMAND ${CMAKE_COMMAND}
+            -DSEARCH_ENGINE=$<TARGET_FILE:${PROJECT_NAME}>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_integration.cmake
+    )
 endif()

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "document.hpp"
-#include <vector>
-#include <string>
 
+#include <string>
+#include <vector>
 
 std::vector<Document> load_documents(const std::string& docs_dir);
