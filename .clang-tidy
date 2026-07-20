@@ -1,11 +1,13 @@
 Checks: >
   -*,
   clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
   performance-*,
   portability-*,
   -portability-avoid-pragma-once
-WarningsAsErrors: ''
+WarningsAsErrors: '*'
 HeaderFilterRegex: '^(.*[/\\])?(src|tests)[/\\]'
+ExcludeHeaderFilterRegex: '(^|.*[/\\])(build|_deps)[/\\]'
 FormatStyle: file
