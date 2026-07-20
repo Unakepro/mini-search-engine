@@ -21,7 +21,7 @@ bool contains(const std::vector<std::string>& values, const std::string& target)
 }
 
 
-const Posting* find_posting(const std::vector<Posting>& postings, std::size_t doc_id) {
+const Posting* find_posting(const std::vector<Posting>& postings, DocumentId doc_id) {
     for (const auto& posting: postings) {
         if (posting.doc_id == doc_id) {
             return &posting;
@@ -35,13 +35,11 @@ const Posting* find_posting(const std::vector<Posting>& postings, std::size_t do
 std::vector<Document> make_test_documents() {
     return {
         {
-            0,
             "cache.md",
             "cache.md",
             "distributed cache systems use cache consistency, replication, invalidation, and eviction policies."
         },
         {
-            1,
             "algorithms.md",
             "algorithms.md",
             "graph algorithm examples include graph traversal, shortest path search, nodes, and edges."
@@ -69,21 +67,19 @@ void test_inverted_index_basic() {
     InvertedIndex index;
 
     Document doc0{
-        0,
         "doc0.txt",
         "doc0.txt",
         "cache cache systems"
     };
 
     Document doc1{
-        1,
         "doc1.txt",
         "doc1.txt",
         "graph systems"
     };
 
-    index.add_document(doc0, {"cache", "cache", "systems"});
-    index.add_document(doc1, {"graph", "systems"});
+    index.add_document(0, {"cache", "cache", "systems"});
+    index.add_document(1, {"graph", "systems"});
 
     const auto* cache_postings = index.find("cache");
     assert(cache_postings != nullptr);
@@ -174,6 +170,31 @@ void test_search_engine_empty_query() {
 }
 
 
+void test_search_before_build() {
+    SearchEngine engine;
+
+    auto results = engine.search("cache", 5);
+
+    assert(results.empty());
+}
+
+
+void test_document_ids_are_assigned_internally() {
+    SearchEngine engine;
+
+    engine.build({
+        {"first.md", "first.md", "cache systems"},
+        {"second.md", "second.md", "graph algorithms"}
+    });
+
+    auto results = engine.search("graph", 5);
+
+    assert(results.size() == 1);
+    assert(results[0].doc_id == 1);
+    assert(engine.get_document(results[0].doc_id).title == "second.md");
+}
+
+
 void test_search_result_snippet() {
     SearchEngine engine;
     engine.build(make_test_documents());
@@ -225,11 +246,10 @@ void test_document_loader_basic() {
 
     assert(documents.size() == 3);
 
-    for (std::size_t i = 0; i < documents.size(); ++i) {
-        assert(documents[i].id == i);
-        assert(!documents[i].path.empty());
-        assert(!documents[i].title.empty());
-        assert(!documents[i].body.empty());
+    for (const auto& document: documents) {
+        assert(!document.path.empty());
+        assert(!document.title.empty());
+        assert(!document.body.empty());
     }
 
     const Document* txt_doc = find_document_by_title(documents, "a.txt");
@@ -261,6 +281,8 @@ int main() {
     test_search_engine_no_results();
     test_search_engine_top_k();
     test_search_engine_empty_query();
+    test_search_before_build();
+    test_document_ids_are_assigned_internally();
     test_search_result_snippet();
     test_document_loader_basic();
     

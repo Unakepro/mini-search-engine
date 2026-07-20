@@ -1,7 +1,7 @@
 #include "inverted_index.hpp"
 
 
-void InvertedIndex::add_document(const Document& document, const std::vector<std::string>& tokens) {
+void InvertedIndex::add_document(DocumentId doc_id, const std::vector<std::string>& tokens) {
     std::unordered_map<std::string, std::size_t> frequencies;
 
     for (const auto& token: tokens) {
@@ -9,7 +9,7 @@ void InvertedIndex::add_document(const Document& document, const std::vector<std
     }
 
     for(const auto& [word, frequency]: frequencies) {
-        postings_by_term_[word].push_back({document.id, frequency});
+        postings_by_term_[word].push_back({doc_id, frequency});
     }
 }
 

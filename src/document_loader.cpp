@@ -56,13 +56,11 @@ std::vector<Document> load_documents(const std::string& docs_dir) {
     std::sort(paths.begin(), paths.end());
     
 
-    std::size_t counter = 0;
-
     std::vector<Document> files;
     for(const auto& file_path: paths) {
         auto body = read_file_content(file_path);
 
-        files.push_back({counter++, file_path.string(), file_path.filename().string(), body});
+        files.push_back({file_path.string(), file_path.filename().string(), body});
 
     }
 

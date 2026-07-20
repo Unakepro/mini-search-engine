@@ -9,7 +9,7 @@
 
 
 struct Posting {
-    std::size_t doc_id;
+    DocumentId doc_id;
     std::size_t term_frequency;
 };
 
@@ -18,7 +18,7 @@ private:
     std::unordered_map<std::string, std::vector<Posting>> postings_by_term_;
 
 public:
-    void add_document(const Document& document, const std::vector<std::string>& tokens);
+    void add_document(DocumentId doc_id, const std::vector<std::string>& tokens);
 
     const std::vector<Posting>* find(const std::string& word) const;
 

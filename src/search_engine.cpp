@@ -148,13 +148,14 @@ void SearchEngine::build(const std::vector<Document>& documents) {
 
     std::size_t total_document_length = 0;
 
-    for(const auto& document: documents_) {
+    for (DocumentId doc_id = 0; doc_id < documents_.size(); ++doc_id) {
+        const auto& document = documents_[doc_id];
         auto tokens = tokenize(document.body);
-        
-        document_lengths_[document.id] = tokens.size();
+
+        document_lengths_[doc_id] = tokens.size();
         total_document_length += tokens.size();
 
-        index_.add_document(document, tokens);
+        index_.add_document(doc_id, tokens);
     }
     
     if(!document_lengths_.empty()) {
