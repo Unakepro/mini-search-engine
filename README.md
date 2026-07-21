@@ -103,6 +103,9 @@ checksums verify that every measured query returns equivalent output. Query scen
 See the [pre-optimization baseline](docs/benchmarks/pre_optimization_baseline.md) for the complete
 small and medium results, environment metadata, and methodology.
 
+The [top-k optimization results](docs/benchmarks/top_k_optimization_results.md) compare that
+baseline with partial result selection and deferred snippet generation.
+
 ## Sample Corpus
 
 `data/docs` contains 20 Markdown documents across algorithms, systems, databases, networking, security, and machine learning.

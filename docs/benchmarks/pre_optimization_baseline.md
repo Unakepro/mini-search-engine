@@ -42,10 +42,10 @@ cmake --build --preset benchmarks --parallel 2
 
 Profile names describe corpus size, while scenario names describe how frequently the query matches:
 
-- **Rare (1%)**: the benchmark word `rareterm` is deliberately inserted into 1% of documents.
-- **Moderate (10%)**: the benchmark word `mediumterm` is deliberately inserted into 10% of
+- **Rare (1%)**: the benchmark word `rareterm` is inserted into 1% of documents.
+- **Moderate (10%)**: the benchmark word `mediumterm` is inserted into 10% of
   documents.
-- **Common (100%)**: the benchmark word `commonterm` is deliberately inserted into every document.
+- **Common (100%)**: the benchmark word `commonterm` is inserted into every document.
 - **Multi-term**: a broad query containing three terms from the generated vocabulary.
 - **No match (0%)**: the benchmark word `missingterm` is never inserted into the corpus.
 

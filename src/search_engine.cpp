@@ -202,7 +202,7 @@ std::vector<SearchResult> SearchEngine::search(const std::string& query, std::si
     results.reserve(scores.size());
 
     for (const auto& [id, score] : scores) {
-        results.push_back({id, score, make_snippet(documents_[id].body, tokens)});
+        results.push_back({id, score, {}});
     }
 
     const auto ranks_before = [](const SearchResult& lhs, const SearchResult& rhs) {
@@ -220,6 +220,10 @@ std::vector<SearchResult> SearchEngine::search(const std::string& query, std::si
         results.resize(top_k);
     } else {
         std::sort(results.begin(), results.end(), ranks_before);
+    }
+
+    for (auto& result : results) {
+        result.snippet = make_snippet(documents_[result.doc_id].body, tokens);
     }
 
     return results;
