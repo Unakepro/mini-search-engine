@@ -1,6 +1,7 @@
 # Mini Search Engine
 
-A C++20 local search engine with an inverted index, BM25 ranking, snippets, benchmarks, tests, and a sample technical txt files.
+A small local search engine written in C++20. It can search `.md` and `.txt` files, show short
+snippets, and save its index for later use.
 
 [![CI](https://github.com/Unakepro/mini-search-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Unakepro/mini-search-engine/actions/workflows/ci.yml)
 
@@ -9,28 +10,43 @@ A C++20 local search engine with an inverted index, BM25 ranking, snippets, benc
 <!-- Optional: add a GIF or short video here later. -->
 <!-- Example: ![Demo](docs/demo/search_demo.gif) -->
 
-A short demo can show a query, BM25-ranked results, snippets, and benchmark timings.
+A short demo can show a query, the best results, snippets, and search time.
 
 ## Quick Start
 
 Build the project:
 
 ```bash
-cmake -S . -B build
-cmake --build build
+cmake --preset dev
+cmake --build --preset dev --parallel 2
 ```
 
 Run a search:
 
 ```bash
-./build/search_engine --docs ./data/docs --query "graph shortest path" --top 5
+./build/dev/search_engine --docs ./data/docs --query "graph shortest path" --top 5
 ```
 
 Run with benchmark timing:
 
 ```bash
-./build/search_engine --docs ./data/docs --query "database index query" --top 5 --benchmark
+./build/dev/search_engine --docs ./data/docs --query "database index query" --top 5 --benchmark
 ```
+
+Save the index:
+
+```bash
+./build/dev/search_engine --docs ./data/docs --save-index ./data/search.mse
+```
+
+Search with the saved index:
+
+```bash
+./build/dev/search_engine --index ./data/search.mse --query "database index query" --top 5
+```
+
+The first command reads the documents and creates `search.mse`. The second command opens that file
+directly, so it does not need to build the index again.
 
 ## Example Output
 
@@ -53,30 +69,38 @@ graph_algorithms.md 8.22432
 
 ## Features
 
-- Recursively loads `.md` and `.txt` documents
-- Tokenizes and normalizes text
-- Builds an in-memory inverted index
-- Ranks results with BM25
-- Returns top-k results with snippets
+- Loads `.md` and `.txt` files from folders and subfolders
+- Splits text into searchable words
+- Builds an inverted index, which connects words to documents
+- Gives matching documents a BM25 score
+- Shows the best results with short snippets
+- Saves and loads the search index
+- Checks saved index files before using them
 - Provides CLI and benchmark timing output
 - Includes CTest unit tests and GitHub Actions CI
 
 ## How It Works
 
 ```text
-Document Loader -> Tokenizer -> Inverted Index -> BM25 Ranking -> Top-k Results -> Snippets
+Read Files -> Find Words -> Build Index -> Score Matches -> Show Results
 ```
 
-The document loader walks a directory tree and reads Markdown or text files. The tokenizer normalizes content into searchable terms.
+The program reads Markdown and text files from a folder. It splits their text into words and
+remembers which documents contain each word.
 
-The inverted index maps terms to documents and term frequencies. BM25 scores matching documents, the search engine keeps the top-k results, and snippet generation returns short context around matched terms.
+When you search, the program gives every matching document a score. It shows the documents with the
+highest scores and a short piece of matching text.
+
+The built index can be saved to one file. That file also stores the document text needed for search
+results and snippets. Loading it is faster than reading and indexing all documents again.
 
 ## Benchmark Mode
 
 `--benchmark` prints:
 
-- loading time;
-- indexing time;
+- document or index loading time;
+- indexing time when using `--docs`;
+- index saving time when using `--save-index`;
 - query time;
 - number of results.
 
@@ -84,8 +108,8 @@ Query time includes ranking and snippet generation.
 
 ## Benchmark Harness
 
-The standalone Release benchmark uses deterministic, in-memory synthetic corpora so search
-measurements are not mixed with filesystem timing:
+The separate benchmark uses the same generated documents on every run. This makes different runs
+easier to compare:
 
 ```bash
 cmake --preset benchmarks
@@ -93,18 +117,23 @@ cmake --build --preset benchmarks --parallel 2
 ./build/benchmarks/search_benchmarks small --warmup 5 --iterations 30
 ```
 
-Available profiles are `small` (100 documents, 1 MiB), `medium` (1,000 documents, 10 MiB),
-and `large` (10,000 documents, 100 MiB). The large profile is intentionally opt-in. The harness
-warms up indexing and queries before reporting minimum, median, p95, and maximum latency. Result
-checksums verify that every measured query returns equivalent output. Query scenarios cover rare
-(1%), moderate-frequency (10%), common (100%), multi-term, and no-match searches at top-k values of
-1, 10, and 100.
+Profiles:
 
-See the [pre-optimization baseline](docs/benchmarks/pre_optimization_baseline.md) for the complete
-small and medium results, environment metadata, and methodology.
+- `small`: 100 documents, 1 MiB;
+- `medium`: 1,000 documents, 10 MiB;
+- `large`: 10,000 documents, 100 MiB.
 
-The [top-k optimization results](docs/benchmarks/top_k_optimization_results.md) compare that
-baseline with partial result selection and deferred snippet generation.
+The benchmark runs a few warm-ups before measuring. It checks that search results stay the same. It
+also measures index build, save, and load time.
+
+The [first benchmark report](docs/benchmarks/pre_optimization_baseline.md) contains the old speed
+results.
+
+The [search speed report](docs/benchmarks/top_k_optimization_results.md) shows the results after
+making search faster.
+
+The [saved index report](docs/benchmarks/persistent_index_results.md) compares opening a saved index
+with building it again.
 
 ## Sample Corpus
 
@@ -115,31 +144,30 @@ The corpus uses overlapping technical vocabulary, such as cache, index, query, r
 Example queries:
 
 ```bash
-./build/search_engine --docs ./data/docs --query "cache consistency" --top 5 --benchmark
-./build/search_engine --docs ./data/docs --query "database index query" --top 5 --benchmark
-./build/search_engine --docs ./data/docs --query "vector search embeddings" --top 5 --benchmark
+./build/dev/search_engine --docs ./data/docs --query "cache consistency" --top 5 --benchmark
+./build/dev/search_engine --docs ./data/docs --query "database index query" --top 5 --benchmark
+./build/dev/search_engine --docs ./data/docs --query "vector search embeddings" --top 5 --benchmark
 ```
 
 ## Testing
 
 ```bash
-ctest --test-dir build --output-on-failure
+ctest --preset dev
 ```
 
-Tests cover the tokenizer, inverted index, search ranking, top-k results, snippets, and document loading.
+Tests cover document loading, tokenization, ranking, snippets, index saving and loading, bad index
+files, and CLI commands.
 
 ## Limitations
 
 - No phrase search yet
-- No persistent index yet
-- No boolean query parser yet
+- No `AND` or `OR` queries yet
 - Simple snippet generation
-- No Unicode-aware tokenizer yet
+- Word splitting does not fully support every language yet
 
 ## Future Work
 
-- Phrase search with a positional index
-- Persistent index save/load
-- Query parser
-- Improved snippets
-- Larger benchmarks
+- Search for exact phrases
+- `AND` and `OR` queries
+- Better snippets
+- Larger speed tests
