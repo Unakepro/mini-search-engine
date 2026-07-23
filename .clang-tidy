@@ -9,5 +9,4 @@ Checks: >
   -portability-avoid-pragma-once
 WarningsAsErrors: '*'
 HeaderFilterRegex: '^(.*[/\\])?(src|tests)[/\\]'
-ExcludeHeaderFilterRegex: '(^|.*[/\\])(build|_deps)[/\\]'
 FormatStyle: file
