@@ -1,8 +1,8 @@
 # Persistent Index Benchmark Results
 
-This report measures the versioned persistent-index implementation introduced in commit
+This report first measures the versioned persistent-index implementation introduced in commit
 `49bf039`. It compares loading a saved index with rebuilding the same index from an in-memory
-document corpus.
+document corpus. A later section measures the CRC32 checksum added in commit `fb17d9a`.
 
 ## Environment
 
@@ -91,3 +91,50 @@ cmake --build --preset benchmarks --parallel 2
   directly from the corpus.
 - Save latency is substantially lower than build latency, but it is not a durability measurement
   because the benchmark does not force the operating system to flush data to physical storage.
+
+## CRC32 Checksum Impact
+
+Index format version 2 adds a four-byte CRC32 checksum. Loading checks the complete file before
+reading its documents and postings.
+
+To measure only this extra work, the benchmark loads two copies of the same index in one run:
+
+- version 1 contains no checksum;
+- version 2 contains the CRC32 checksum;
+- both versions return the same document IDs, scores, and snippets;
+- each version uses 5 warm-ups and 30 measured loads;
+- repeated loads use the operating system's filesystem cache.
+
+### Summary
+
+| Profile | Build median | Save v2 median | Load v1 | Load v2 | CRC32 extra time | Total load change | Rebuild/load v2 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Small | 14.135 ms | 5.293 ms | 0.802 ms | 3.717 ms | 2.915 ms | 4.632x | 3.803x |
+| Medium | 143.271 ms | 48.132 ms | 8.608 ms | 38.531 ms | 29.923 ms | 4.476x | 3.718x |
+
+The version 2 index is exactly four bytes larger:
+
+| Profile | Version 1 | Version 2 |
+|---|---:|---:|
+| Small | 1,189,765 B | 1,189,769 B |
+| Medium | 11,887,037 B | 11,887,041 B |
+
+### Raw Load Results
+
+| Profile | Format | Minimum | Median | p95 | Maximum |
+|---|---|---:|---:|---:|---:|
+| Small | v1, no checksum | 0.770 ms | 0.802 ms | 0.946 ms | 1.044 ms |
+| Small | v2, CRC32 | 3.674 ms | 3.717 ms | 3.934 ms | 3.958 ms |
+| Medium | v1, no checksum | 8.153 ms | 8.608 ms | 9.186 ms | 9.606 ms |
+| Medium | v2, CRC32 | 37.933 ms | 38.531 ms | 39.180 ms | 39.221 ms |
+
+### Interpretation
+
+- CRC32 increases total load time by about 4.5 times because every byte is checked before the index
+  is parsed.
+- The extra CRC32 time scales with file size: about 2.9 ms for 1.19 MB and 29.9 ms for 11.89 MB.
+- Even with the check, loading remains about 3.7–3.8 times faster than rebuilding the index.
+- The four-byte size increase is negligible. The main cost is reading and checking the complete
+  file.
+- Checking before parsing is intentional: a damaged file is rejected before its stored counts and
+  lengths can cause large allocations.
