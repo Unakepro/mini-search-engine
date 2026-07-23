@@ -378,3 +378,70 @@ TEST_CASE("load rejects document lengths that do not match posting frequencies")
 
     std::filesystem::remove(index_path);
 }
+
+TEST_CASE("save atomically replaces an existing index") {
+    const auto directory =
+        std::filesystem::temp_directory_path() / "mini_search_engine_atomic_replace";
+    const auto index_path = directory / "search.mse";
+
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+
+    SearchEngine first;
+    first.build({
+        {"first.txt", "First", "distributed cache"},
+    });
+    first.save(index_path);
+
+    SearchEngine second;
+    second.build({
+        {"second.txt", "Second", "distributed database"},
+    });
+    second.save(index_path);
+
+    const auto loaded = SearchEngine::load(index_path);
+    const auto results = loaded.search("database", 10);
+
+    REQUIRE(results.size() == 1);
+    CHECK(loaded.get_document(results.front().doc_id).title == "Second");
+    CHECK(loaded.search("cache", 10).empty());
+
+    std::size_t entry_count = 0;
+
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        CHECK(entry.path() == index_path);
+        ++entry_count;
+    }
+
+    CHECK(entry_count == 1);
+
+    std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("save removes its temporary file when replacement fails") {
+    const auto directory =
+        std::filesystem::temp_directory_path() / "mini_search_engine_atomic_failure";
+    const auto index_path = directory / "search.mse";
+
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(index_path);
+
+    SearchEngine engine;
+    engine.build({
+        {"document.txt", "Document", "distributed cache"},
+    });
+
+    CHECK_THROWS_AS(engine.save(index_path), std::filesystem::filesystem_error);
+
+    std::size_t entry_count = 0;
+
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        CHECK(entry.path() == index_path);
+        ++entry_count;
+    }
+
+    CHECK(entry_count == 1);
+    CHECK(std::filesystem::is_directory(index_path));
+
+    std::filesystem::remove_all(directory);
+}

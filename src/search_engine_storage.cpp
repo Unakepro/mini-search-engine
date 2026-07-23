@@ -4,12 +4,23 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
+
+namespace {
+std::filesystem::path make_temporary_index_path(const std::filesystem::path& path) {
+    auto temporary_path = path;
+    temporary_path +=
+        ".tmp." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    return temporary_path;
+}
+} // namespace
 
 void SearchEngine::save(const std::filesystem::path& path) const {
     if (documents_.size() != document_lengths_.size()) {
@@ -115,49 +126,61 @@ void SearchEngine::save(const std::filesystem::path& path) const {
 
     std::sort(terms.begin(), terms.end());
 
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    const auto temporary_path = make_temporary_index_path(path);
 
-    if (!output) {
-        throw std::runtime_error("Index file cannot be opened for writing: " + path.string());
-    }
+    try {
+        std::ofstream output(temporary_path, std::ios::binary | std::ios::trunc);
 
-    output.write(index_format::magic.data(),
-                 static_cast<std::streamsize>(index_format::magic.size()));
-
-    if (!output) {
-        throw std::runtime_error("Failed to write index magic");
-    }
-
-    index_storage::write_uint32(output, index_format::version);
-    index_storage::write_uint64(output, static_cast<std::uint64_t>(documents_.size()));
-    index_storage::write_uint64(output,
-                                static_cast<std::uint64_t>(index_.postings_by_term_.size()));
-
-    for (std::size_t doc_id = 0; doc_id < documents_.size(); ++doc_id) {
-        const auto& document = documents_[doc_id];
-
-        index_storage::write_string(output, document.path);
-        index_storage::write_string(output, document.title);
-        index_storage::write_string(output, document.body);
-        index_storage::write_uint64(output, static_cast<std::uint64_t>(document_lengths_[doc_id]));
-    }
-
-    for (const auto& term : terms) {
-        const auto& postings = index_.postings_by_term_.at(term);
-
-        index_storage::write_string(output, term);
-        index_storage::write_uint64(output, static_cast<std::uint64_t>(postings.size()));
-
-        for (const auto& posting : postings) {
-            index_storage::write_uint64(output, static_cast<std::uint64_t>(posting.doc_id));
-            index_storage::write_uint64(output, static_cast<std::uint64_t>(posting.term_frequency));
+        if (!output) {
+            throw std::runtime_error("Index file cannot be opened for writing: " + path.string());
         }
-    }
 
-    output.close();
+        output.write(index_format::magic.data(),
+                     static_cast<std::streamsize>(index_format::magic.size()));
 
-    if (!output) {
-        throw std::runtime_error("Failed to finalize index file: " + path.string());
+        if (!output) {
+            throw std::runtime_error("Failed to write index magic");
+        }
+
+        index_storage::write_uint32(output, index_format::version);
+        index_storage::write_uint64(output, static_cast<std::uint64_t>(documents_.size()));
+        index_storage::write_uint64(output,
+                                    static_cast<std::uint64_t>(index_.postings_by_term_.size()));
+
+        for (std::size_t doc_id = 0; doc_id < documents_.size(); ++doc_id) {
+            const auto& document = documents_[doc_id];
+
+            index_storage::write_string(output, document.path);
+            index_storage::write_string(output, document.title);
+            index_storage::write_string(output, document.body);
+            index_storage::write_uint64(output,
+                                        static_cast<std::uint64_t>(document_lengths_[doc_id]));
+        }
+
+        for (const auto& term : terms) {
+            const auto& postings = index_.postings_by_term_.at(term);
+
+            index_storage::write_string(output, term);
+            index_storage::write_uint64(output, static_cast<std::uint64_t>(postings.size()));
+
+            for (const auto& posting : postings) {
+                index_storage::write_uint64(output, static_cast<std::uint64_t>(posting.doc_id));
+                index_storage::write_uint64(output,
+                                            static_cast<std::uint64_t>(posting.term_frequency));
+            }
+        }
+
+        output.close();
+
+        if (!output) {
+            throw std::runtime_error("Failed to finalize index file: " + path.string());
+        }
+
+        std::filesystem::rename(temporary_path, path);
+    } catch (...) {
+        std::error_code ignored_error;
+        std::filesystem::remove(temporary_path, ignored_error);
+        throw;
     }
 }
 
