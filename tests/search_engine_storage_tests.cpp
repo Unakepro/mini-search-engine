@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -20,6 +21,43 @@ void write_index_header(std::ostream& output, std::uint64_t document_count,
     index_storage::write_uint32(output, index_format::version);
     index_storage::write_uint64(output, document_count);
     index_storage::write_uint64(output, vocabulary_count);
+}
+
+void append_index_checksum(const std::filesystem::path& path) {
+    const auto file_size = std::filesystem::file_size(path);
+
+    if (file_size > std::numeric_limits<std::uint64_t>::max()) {
+        throw std::runtime_error("Test index is too large");
+    }
+
+    std::ifstream input(path, std::ios::binary);
+
+    if (!input) {
+        throw std::runtime_error("Test index cannot be opened");
+    }
+
+    const auto checksum =
+        index_storage::calculate_crc32(input, static_cast<std::uint64_t>(file_size));
+
+    input.close();
+
+    std::ofstream output(path, std::ios::binary | std::ios::app);
+
+    if (!output) {
+        throw std::runtime_error("Test index cannot be opened");
+    }
+
+    index_storage::write_uint32(output, checksum);
+}
+
+void check_checksum_mismatch(const std::filesystem::path& path) {
+    try {
+        const auto loaded = SearchEngine::load(path);
+        static_cast<void>(loaded);
+        FAIL("Expected index checksum mismatch");
+    } catch (const std::runtime_error& error) {
+        CHECK(std::string(error.what()) == "Index checksum mismatch");
+    }
 }
 } // namespace
 
@@ -104,6 +142,96 @@ TEST_CASE("saving the same index is deterministic") {
     std::filesystem::remove(second_path);
 }
 
+TEST_CASE("load rejects an index with corrupted contents") {
+    const auto index_path =
+        std::filesystem::temp_directory_path() / "mini_search_engine_bad_checksum_data.mse";
+
+    SearchEngine engine;
+    engine.build({
+        {"document.txt", "Document", "cache cache distributed systems"},
+    });
+    engine.save(index_path);
+
+    std::fstream index_file(index_path, std::ios::binary | std::ios::in | std::ios::out);
+    REQUIRE(index_file);
+
+    const std::string bytes{
+        std::istreambuf_iterator<char>{index_file},
+        std::istreambuf_iterator<char>{},
+    };
+    const auto body_position = bytes.find("cache cache");
+
+    REQUIRE(body_position != std::string::npos);
+
+    index_file.clear();
+    index_file.seekp(static_cast<std::streamoff>(body_position), std::ios::beg);
+    index_file.put('C');
+    index_file.close();
+
+    check_checksum_mismatch(index_path);
+
+    std::filesystem::remove(index_path);
+}
+
+TEST_CASE("load rejects a corrupted checksum") {
+    const auto index_path =
+        std::filesystem::temp_directory_path() / "mini_search_engine_bad_checksum_value.mse";
+
+    SearchEngine engine;
+    engine.build({
+        {"document.txt", "Document", "distributed cache"},
+    });
+    engine.save(index_path);
+
+    std::fstream index_file(index_path, std::ios::binary | std::ios::in | std::ios::out);
+    REQUIRE(index_file);
+
+    index_file.seekg(-1, std::ios::end);
+
+    char last_byte = 0;
+    index_file.get(last_byte);
+    REQUIRE(index_file);
+
+    index_file.seekp(-1, std::ios::end);
+    index_file.put(static_cast<char>(static_cast<unsigned char>(last_byte) ^ 0xFFU));
+    index_file.close();
+
+    check_checksum_mismatch(index_path);
+
+    std::filesystem::remove(index_path);
+}
+
+TEST_CASE("load supports version one indexes without a checksum") {
+    const auto index_path =
+        std::filesystem::temp_directory_path() / "mini_search_engine_version_one.mse";
+
+    SearchEngine engine;
+    engine.build({
+        {"document.txt", "Document", "distributed cache"},
+    });
+    engine.save(index_path);
+
+    const auto file_size = std::filesystem::file_size(index_path);
+    REQUIRE(file_size >= index_format::checksum_size);
+
+    std::filesystem::resize_file(index_path, file_size - index_format::checksum_size);
+
+    std::fstream index_file(index_path, std::ios::binary | std::ios::in | std::ios::out);
+    REQUIRE(index_file);
+
+    index_file.seekp(static_cast<std::streamoff>(index_format::magic.size()), std::ios::beg);
+    index_storage::write_uint32(index_file, index_format::version_without_checksum);
+    index_file.close();
+
+    const auto loaded = SearchEngine::load(index_path);
+    const auto results = loaded.search("cache", 10);
+
+    REQUIRE(results.size() == 1);
+    CHECK(loaded.get_document(results.front().doc_id).title == "Document");
+
+    std::filesystem::remove(index_path);
+}
+
 TEST_CASE("load rejects invalid index magic") {
     const auto index_path =
         std::filesystem::temp_directory_path() / "mini_search_engine_invalid_magic.mse";
@@ -168,6 +296,8 @@ TEST_CASE("load rejects a document count above the limit") {
         write_index_header(output, index_format::max_document_count + 1U, 0);
     }
 
+    append_index_checksum(index_path);
+
     CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
 
     std::filesystem::remove(index_path);
@@ -184,6 +314,8 @@ TEST_CASE("load rejects an oversized declared string length") {
         write_index_header(output, 1, 0);
         index_storage::write_uint64(output, index_format::max_path_length + 1U);
     }
+
+    append_index_checksum(index_path);
 
     CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
 
@@ -210,6 +342,8 @@ TEST_CASE("load rejects a posting with an invalid document ID") {
         index_storage::write_uint64(output, 1);
         index_storage::write_uint64(output, 1);
     }
+
+    append_index_checksum(index_path);
 
     CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
 
@@ -287,6 +421,8 @@ TEST_CASE("load rejects a zero posting frequency") {
         index_storage::write_uint64(output, 0);
     }
 
+    append_index_checksum(index_path);
+
     CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
 
     std::filesystem::remove(index_path);
@@ -320,6 +456,8 @@ TEST_CASE("load rejects posting document IDs that are not sorted") {
         index_storage::write_uint64(output, 1);
     }
 
+    append_index_checksum(index_path);
+
     CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
 
     std::filesystem::remove(index_path);
@@ -350,6 +488,8 @@ TEST_CASE("load rejects terms that are not sorted") {
         index_storage::write_uint64(output, 1);
     }
 
+    append_index_checksum(index_path);
+
     CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
 
     std::filesystem::remove(index_path);
@@ -373,6 +513,8 @@ TEST_CASE("load rejects document lengths that do not match posting frequencies")
         index_storage::write_uint64(output, 0);
         index_storage::write_uint64(output, 1);
     }
+
+    append_index_checksum(index_path);
 
     CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
 

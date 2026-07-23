@@ -8,7 +8,9 @@ inline constexpr std::array<char, 8> magic{
     'M', 'S', 'E', 'I', 'N', 'D', 'E', 'X',
 };
 
-inline constexpr std::uint32_t version = 1;
+inline constexpr std::uint32_t version_without_checksum = 1;
+inline constexpr std::uint32_t version = 2;
+inline constexpr std::uint64_t checksum_size = 4;
 inline constexpr std::uint64_t max_document_count = 1'000'000;
 inline constexpr std::uint64_t max_vocabulary_count = 1'000'000;
 

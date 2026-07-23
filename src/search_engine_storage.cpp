@@ -176,6 +176,36 @@ void SearchEngine::save(const std::filesystem::path& path) const {
             throw std::runtime_error("Failed to finalize index file: " + path.string());
         }
 
+        const auto serialized_size = std::filesystem::file_size(temporary_path);
+
+        if (!std::in_range<std::uint64_t>(serialized_size)) {
+            throw std::runtime_error("Index file is too large to checksum");
+        }
+
+        std::ifstream checksum_input(temporary_path, std::ios::binary);
+
+        if (!checksum_input) {
+            throw std::runtime_error("Failed to reopen temporary index file");
+        }
+
+        const auto checksum = index_storage::calculate_crc32(
+            checksum_input, static_cast<std::uint64_t>(serialized_size));
+
+        checksum_input.close();
+
+        std::ofstream checksum_output(temporary_path, std::ios::binary | std::ios::app);
+
+        if (!checksum_output) {
+            throw std::runtime_error("Failed to reopen temporary index file");
+        }
+
+        index_storage::write_uint32(checksum_output, checksum);
+        checksum_output.close();
+
+        if (!checksum_output) {
+            throw std::runtime_error("Failed to finalize index checksum: " + path.string());
+        }
+
         std::filesystem::rename(temporary_path, path);
     } catch (...) {
         std::error_code ignored_error;
@@ -205,8 +235,47 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
 
     const auto version = index_storage::read_uint32(input);
 
-    if (version != index_format::version) {
+    const bool has_checksum = version == index_format::version;
+
+    if (!has_checksum && version != index_format::version_without_checksum) {
         throw std::runtime_error("Unsupported index version");
+    }
+
+    std::uint32_t stored_checksum = 0;
+
+    if (has_checksum) {
+        const auto file_size = std::filesystem::file_size(path);
+
+        if (file_size < index_format::checksum_size || !std::in_range<std::uint64_t>(file_size)) {
+            throw std::runtime_error("Index file is truncated");
+        }
+
+        const auto checksummed_size =
+            static_cast<std::uint64_t>(file_size) - index_format::checksum_size;
+
+        input.clear();
+        input.seekg(0, std::ios::beg);
+
+        if (!input) {
+            throw std::runtime_error("Failed to seek in index file");
+        }
+
+        const auto calculated_checksum = index_storage::calculate_crc32(input, checksummed_size);
+        stored_checksum = index_storage::read_uint32(input);
+
+        if (calculated_checksum != stored_checksum) {
+            throw std::runtime_error("Index checksum mismatch");
+        }
+
+        const auto header_prefix_size = static_cast<std::streamoff>(index_format::magic.size()) +
+                                        static_cast<std::streamoff>(sizeof(version));
+
+        input.clear();
+        input.seekg(header_prefix_size, std::ios::beg);
+
+        if (!input) {
+            throw std::runtime_error("Failed to seek in index file");
+        }
     }
 
     const auto document_count = index_storage::read_uint64(input);
@@ -343,6 +412,10 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
 
     if (indexed_document_lengths != engine.document_lengths_) {
         throw std::runtime_error("Posting frequencies do not match document lengths");
+    }
+
+    if (has_checksum && index_storage::read_uint32(input) != stored_checksum) {
+        throw std::runtime_error("Index checksum changed while loading");
     }
 
     const auto trailing_byte = input.peek();

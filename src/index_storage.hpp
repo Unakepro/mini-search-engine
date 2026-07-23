@@ -15,5 +15,6 @@ std::uint32_t read_uint32(std::istream& input);
 std::uint64_t read_uint64(std::istream& input);
 
 std::string read_string(std::istream& input, std::uint64_t max_length);
+std::uint32_t calculate_crc32(std::istream& input, std::uint64_t byte_count);
 
 } // namespace index_storage

@@ -125,3 +125,23 @@ TEST_CASE("string reader rejects lengths above the limit") {
 
     CHECK_THROWS_AS(index_storage::read_string(input, 4), std::runtime_error);
 }
+
+TEST_CASE("CRC32 matches standard values") {
+    SECTION("known text") {
+        std::istringstream input{"123456789"};
+
+        CHECK(index_storage::calculate_crc32(input, 9) == 0xCBF43926U);
+    }
+
+    SECTION("empty input") {
+        std::istringstream input;
+
+        CHECK(index_storage::calculate_crc32(input, 0) == 0U);
+    }
+}
+
+TEST_CASE("CRC32 rejects truncated input") {
+    std::istringstream input{"short"};
+
+    CHECK_THROWS_AS(index_storage::calculate_crc32(input, 10), std::runtime_error);
+}
