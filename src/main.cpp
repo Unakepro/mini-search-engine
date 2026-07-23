@@ -24,29 +24,65 @@ std::vector<std::string> collect_arguments(int argc, char* argv[]) {
 int run_search(const CliOptions& options) {
     std::cout << "Mini Search Engine started\n\n";
 
-    const auto load_start = std::chrono::steady_clock::now();
-    const auto files = load_documents(options.docs_dir);
-    const auto load_end = std::chrono::steady_clock::now();
-
-    const auto load_ms = std::chrono::duration<double, std::milli>(load_end - load_start).count();
-
-    if (options.benchmark_enabled) {
-        std::cout << "Loaded documents " << files.size() << " in " << load_ms << " ms\n\n";
-    } else {
-        std::cout << "Loaded documents " << files.size() << "\n\n";
-    }
-
     SearchEngine engine;
 
-    const auto build_start = std::chrono::steady_clock::now();
-    engine.build(files);
-    const auto build_end = std::chrono::steady_clock::now();
+    if (!options.docs_dir.empty()) {
+        const auto load_start = std::chrono::steady_clock::now();
+        const auto files = load_documents(options.docs_dir);
+        const auto load_end = std::chrono::steady_clock::now();
 
-    const auto build_ms =
-        std::chrono::duration<double, std::milli>(build_end - build_start).count();
+        const auto load_ms =
+            std::chrono::duration<double, std::milli>(load_end - load_start).count();
 
-    if (options.benchmark_enabled) {
-        std::cout << "Indexing time: " << build_ms << " ms\n\n";
+        if (options.benchmark_enabled) {
+            std::cout << "Loaded documents " << files.size() << " in " << load_ms << " ms\n\n";
+        } else {
+            std::cout << "Loaded documents " << files.size() << "\n\n";
+        }
+
+        const auto build_start = std::chrono::steady_clock::now();
+        engine.build(files);
+        const auto build_end = std::chrono::steady_clock::now();
+
+        const auto build_ms =
+            std::chrono::duration<double, std::milli>(build_end - build_start).count();
+
+        if (options.benchmark_enabled) {
+            std::cout << "Indexing time: " << build_ms << " ms\n\n";
+        }
+
+        if (!options.save_index_path.empty()) {
+            const auto save_start = std::chrono::steady_clock::now();
+            engine.save(options.save_index_path);
+            const auto save_end = std::chrono::steady_clock::now();
+
+            const auto save_ms =
+                std::chrono::duration<double, std::milli>(save_end - save_start).count();
+
+            if (options.benchmark_enabled) {
+                std::cout << "Saved index to " << options.save_index_path << " in " << save_ms
+                          << " ms\n\n";
+            } else {
+                std::cout << "Saved index to " << options.save_index_path << "\n\n";
+            }
+        }
+    } else {
+        const auto load_start = std::chrono::steady_clock::now();
+        engine = SearchEngine::load(options.index_path);
+        const auto load_end = std::chrono::steady_clock::now();
+
+        const auto load_ms =
+            std::chrono::duration<double, std::milli>(load_end - load_start).count();
+
+        if (options.benchmark_enabled) {
+            std::cout << "Loaded index " << options.index_path << " in " << load_ms << " ms\n\n";
+        } else {
+            std::cout << "Loaded index " << options.index_path << "\n\n";
+        }
+    }
+
+    if (options.query.empty()) {
+        return 0;
     }
 
     const auto search_start = std::chrono::steady_clock::now();

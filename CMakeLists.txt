@@ -82,8 +82,10 @@ endfunction()
 
 add_library(search_core STATIC
     src/document_loader.cpp
+    src/index_storage.cpp
     src/tokenizer.cpp
     src/inverted_index.cpp
+    src/search_engine_storage.cpp
     src/search_engine.cpp
 )
 
@@ -142,6 +144,8 @@ if(BUILD_TESTING)
         tests/mini_search_tests.cpp
         tests/cli_options_tests.cpp
         tests/corpus_generator_tests.cpp
+        tests/index_storage_tests.cpp
+        tests/search_engine_storage_tests.cpp
     )
 
     target_link_libraries(
@@ -158,6 +162,7 @@ if(BUILD_TESTING)
         NAME cli_integration
         COMMAND ${CMAKE_COMMAND}
             -DSEARCH_ENGINE=$<TARGET_FILE:${PROJECT_NAME}>
+            -DCLI_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-integration
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_integration.cmake
     )
 endif()

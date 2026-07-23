@@ -7,6 +7,8 @@
 #include <unordered_map>
 #include <vector>
 
+class SearchEngine;
+
 struct Posting {
     DocumentId doc_id;
     std::size_t term_frequency;
@@ -14,6 +16,8 @@ struct Posting {
 
 class InvertedIndex {
   private:
+    friend class SearchEngine;
+
     std::unordered_map<std::string, std::vector<Posting>> postings_by_term_;
 
   public:

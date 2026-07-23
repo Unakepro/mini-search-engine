@@ -47,6 +47,8 @@ CliOptions parse_cli_options(const std::vector<std::string>& arguments) {
     CliOptions options;
 
     bool docs_seen = false;
+    bool index_seen = false;
+    bool save_index_seen = false;
     bool query_seen = false;
     bool top_seen = false;
     bool benchmark_seen = false;
@@ -60,6 +62,14 @@ CliOptions parse_cli_options(const std::vector<std::string>& arguments) {
             ensure_not_seen(docs_seen, argument);
             options.docs_dir = option_value(arguments, position, argument);
             docs_seen = true;
+        } else if (argument == "--index") {
+            ensure_not_seen(index_seen, argument);
+            options.index_path = option_value(arguments, position, argument);
+            index_seen = true;
+        } else if (argument == "--save-index") {
+            ensure_not_seen(save_index_seen, argument);
+            options.save_index_path = option_value(arguments, position, argument);
+            save_index_seen = true;
         } else if (argument == "--query") {
             ensure_not_seen(query_seen, argument);
             options.query = option_value(arguments, position, argument);
@@ -81,23 +91,44 @@ CliOptions parse_cli_options(const std::vector<std::string>& arguments) {
         return options;
     }
 
-    if (!docs_seen) {
-        throw std::invalid_argument("Missing required option: --docs");
+    if (docs_seen == index_seen) {
+        throw std::invalid_argument("Exactly one of --docs or --index is required");
     }
 
-    if (!query_seen) {
+    if (save_index_seen && !docs_seen) {
+        throw std::invalid_argument("--save-index requires --docs");
+    }
+
+    if (!query_seen && !save_index_seen) {
         throw std::invalid_argument("Missing required option: --query");
+    }
+
+    if (top_seen && !query_seen) {
+        throw std::invalid_argument("--top requires --query");
     }
 
     return options;
 }
 
 std::string cli_usage(std::string_view program_name) {
-    return "Usage: " + std::string(program_name) +
-           " --docs <directory> --query <text> [--top <1-1000>] [--benchmark]\n"
+    const auto program = std::string(program_name);
+
+    return "Usage:\n"
+           "  " +
+           program +
+           " --docs <directory> --query <text> [--save-index <file>]"
+           " [--top <1-1000>] [--benchmark]\n"
+           "  " +
+           program +
+           " --docs <directory> --save-index <file> [--benchmark]\n"
+           "  " +
+           program +
+           " --index <file> --query <text> [--top <1-1000>] [--benchmark]\n"
            "\n"
            "Options:\n"
            "  --docs <directory>  Directory containing .md and .txt documents\n"
+           "  --index <file>       Load an existing index without rebuilding it\n"
+           "  --save-index <file>  Save the index built from --docs\n"
            "  --query <text>       Search query\n"
            "  --top <number>       Maximum results to return (default: 10)\n"
            "  --benchmark          Print loading, indexing, and query timings\n"

@@ -3,6 +3,7 @@
 #include "inverted_index.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,9 @@ class SearchEngine {
 
   public:
     void build(const std::vector<Document>& documents);
+
+    void save(const std::filesystem::path& path) const;
+    [[nodiscard]] static SearchEngine load(const std::filesystem::path& path);
 
     std::vector<SearchResult> search(const std::string& query, std::size_t top_k) const;
 

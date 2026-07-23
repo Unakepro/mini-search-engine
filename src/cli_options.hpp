@@ -10,6 +10,8 @@ inline constexpr std::size_t maximum_top_k = 1000;
 
 struct CliOptions {
     std::string docs_dir;
+    std::string index_path;
+    std::string save_index_path;
     std::string query;
     std::size_t top_k{default_top_k};
     bool benchmark_enabled{false};
