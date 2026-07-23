@@ -8,16 +8,44 @@
 #include <chrono>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace {
 constexpr std::size_t indexing_validation_top_k = 10U;
+
+class TemporaryIndexFile {
+  private:
+    std::filesystem::path path_;
+
+  public:
+    TemporaryIndexFile()
+        : path_(std::filesystem::temp_directory_path() /
+                ("mini_search_engine_benchmark_" +
+                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+                 ".mse")) {}
+
+    ~TemporaryIndexFile() {
+        std::error_code ignored_error;
+        std::filesystem::remove(path_, ignored_error);
+    }
+
+    TemporaryIndexFile(const TemporaryIndexFile&) = delete;
+    TemporaryIndexFile& operator=(const TemporaryIndexFile&) = delete;
+    TemporaryIndexFile(TemporaryIndexFile&&) = delete;
+    TemporaryIndexFile& operator=(TemporaryIndexFile&&) = delete;
+
+    [[nodiscard]] const std::filesystem::path& path() const {
+        return path_;
+    }
+};
 
 struct QueryScenario {
     std::string_view name;
@@ -125,6 +153,66 @@ std::vector<double> measure_indexing(const std::vector<Document>& documents,
     return samples;
 }
 
+std::vector<double> measure_saving(const SearchEngine& engine, const BenchmarkOptions& options,
+                                   const std::filesystem::path& index_path) {
+    for (std::size_t run = 0; run < options.warmup_count; ++run) {
+        engine.save(index_path);
+    }
+
+    std::vector<double> samples;
+    samples.reserve(options.iteration_count);
+
+    for (std::size_t run = 0; run < options.iteration_count; ++run) {
+        const auto start = std::chrono::steady_clock::now();
+        engine.save(index_path);
+        const auto end = std::chrono::steady_clock::now();
+
+        samples.push_back(elapsed_milliseconds(start, end));
+    }
+
+    return samples;
+}
+
+void verify_loaded_results(std::span<const SearchResult> actual,
+                           std::span<const SearchResult> expected) {
+    if (actual.size() != expected.size()) {
+        throw std::runtime_error("Loaded index returned a different result count");
+    }
+
+    for (std::size_t index = 0; index < expected.size(); ++index) {
+        if (actual[index].doc_id != expected[index].doc_id ||
+            actual[index].score != expected[index].score ||
+            actual[index].snippet != expected[index].snippet) {
+            throw std::runtime_error("Loaded index returned different search results");
+        }
+    }
+}
+
+std::vector<double> measure_loading(const BenchmarkOptions& options,
+                                    const std::filesystem::path& index_path,
+                                    std::span<const SearchResult> expected_results) {
+    const std::string query(benchmark_common_term);
+
+    for (std::size_t run = 0; run < options.warmup_count; ++run) {
+        const auto engine = SearchEngine::load(index_path);
+        verify_loaded_results(engine.search(query, indexing_validation_top_k), expected_results);
+    }
+
+    std::vector<double> samples;
+    samples.reserve(options.iteration_count);
+
+    for (std::size_t run = 0; run < options.iteration_count; ++run) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto engine = SearchEngine::load(index_path);
+        const auto end = std::chrono::steady_clock::now();
+
+        samples.push_back(elapsed_milliseconds(start, end));
+        verify_loaded_results(engine.search(query, indexing_validation_top_k), expected_results);
+    }
+
+    return samples;
+}
+
 QuerySamples measure_queries(const SearchEngine& engine, const BenchmarkOptions& options,
                              std::string_view query_text, std::size_t top_k) {
     const std::string query(query_text);
@@ -197,6 +285,15 @@ int run_benchmark(const BenchmarkOptions& options) {
     SearchEngine query_engine;
     query_engine.build(documents);
 
+    const auto persistence_validation_results =
+        query_engine.search(std::string(benchmark_common_term), indexing_validation_top_k);
+
+    TemporaryIndexFile index_file;
+    const auto saving_samples = measure_saving(query_engine, options, index_file.path());
+    const auto index_file_bytes = std::filesystem::file_size(index_file.path());
+    const auto loading_samples =
+        measure_loading(options, index_file.path(), persistence_validation_results);
+
     std::vector<QueryMeasurement> query_measurements;
     query_measurements.reserve(query_scenarios.size() * top_k_values.size());
 
@@ -210,7 +307,10 @@ int run_benchmark(const BenchmarkOptions& options) {
     }
 
     const auto indexing_summary = summarize_benchmark_samples(indexing_samples);
+    const auto saving_summary = summarize_benchmark_samples(saving_samples);
+    const auto loading_summary = summarize_benchmark_samples(loading_samples);
     const auto generation_ms = elapsed_milliseconds(generation_start, generation_end);
+    const auto rebuild_to_load_ratio = indexing_summary.median / loading_summary.median;
 
     std::cout << std::fixed << std::setprecision(3);
     std::cout << "Mini Search Engine benchmark\n\n";
@@ -225,6 +325,12 @@ int run_benchmark(const BenchmarkOptions& options) {
     print_summary("Indexing", indexing_summary);
     std::cout << "  Validation results: " << indexing_validation_result_count << '\n';
     std::cout << "  Result checksum: " << indexing_validation_checksum << "\n\n";
+    print_summary("Index save", saving_summary);
+    std::cout << "  Index file bytes: " << index_file_bytes << "\n\n";
+    print_summary("Index load", loading_summary);
+    std::cout << "  Validation results: " << persistence_validation_results.size() << '\n';
+    std::cout << "  Result checksum: " << result_checksum(persistence_validation_results) << '\n';
+    std::cout << "  Rebuild/load median ratio: " << rebuild_to_load_ratio << "x\n\n";
     print_query_measurements(query_measurements);
 
     return 0;

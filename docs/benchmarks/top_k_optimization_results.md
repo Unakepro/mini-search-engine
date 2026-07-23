@@ -10,6 +10,7 @@ pipeline improvements:
 
 ## Methodology
 
+- Benchmarked commit: `52cdbac`.
 - The hardware, operating system, compiler, build flags, corpus seed, and measurement method match
   the recorded baseline.
 - The optimized Release benchmark was built with at most two parallel jobs.
