@@ -138,3 +138,23 @@ The version 2 index is exactly four bytes larger:
   file.
 - Checking before parsing is intentional: a damaged file is rejected before its stored counts and
   lengths can cause large allocations.
+
+## Single-Pass Checksum Loading
+
+The loader originally read the complete version 2 file once to verify its CRC32 and then read it
+again to parse the index. After bounded reads were added, counts and lengths could be validated
+safely while parsing. The CRC32 calculation was therefore moved into the parser, removing the
+extra file pass.
+
+The medium profile was measured again with the same seed, Release build, 5 warm-ups, and 30
+iterations:
+
+| Metric | Before | Single pass | Change |
+|---|---:|---:|---:|
+| Warm load v1 | 8.608 ms | 8.338 ms | — |
+| Warm load v2 | 38.531 ms | 33.906 ms | 1.136x faster |
+| CRC32 extra time | 29.923 ms | 25.568 ms | 14.6% lower |
+| Rebuild/load v2 | 3.718x | 4.229x | 13.7% higher |
+
+Single-pass version 2 load ranged from `33.656 ms` to `34.847 ms`, with a `34.660 ms` p95.
+Rankings, scores, and snippets remained unchanged.

@@ -44,14 +44,14 @@ jobs:
           -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 2
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
       - name: Benchmark smoke test
         if: matrix.compiler == 'clang' && matrix.build_type == 'Release'
-        run: ./build/search_benchmarks small --warmup 1 --iterations 3
+        run: ./build/search_benchmarks small --warmup 1 --iterations 3 --cold-load
 
   sanitizers:
     name: ASan and UBSan
@@ -73,7 +73,7 @@ jobs:
           -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 2
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
@@ -122,7 +122,7 @@ jobs:
           -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
 
       - name: Build with clang-tidy
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 2
 
   coverage:
     name: Source coverage
@@ -144,7 +144,7 @@ jobs:
           -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 2
 
       - name: Run instrumented tests
         env:

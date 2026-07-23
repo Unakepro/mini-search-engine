@@ -16,6 +16,7 @@ struct BenchmarkOptions {
     BenchmarkCorpusSize corpus_size{BenchmarkCorpusSize::small};
     std::size_t warmup_count{default_benchmark_warmup_count};
     std::size_t iteration_count{default_benchmark_iteration_count};
+    bool cold_load_requested{false};
     bool help_requested{false};
 };
 

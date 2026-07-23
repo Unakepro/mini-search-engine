@@ -115,6 +115,7 @@ easier to compare:
 cmake --preset benchmarks
 cmake --build --preset benchmarks --parallel 2
 ./build/benchmarks/search_benchmarks small --warmup 5 --iterations 30
+./build/benchmarks/search_benchmarks large --warmup 5 --iterations 30 --cold-load
 ```
 
 Profiles:
@@ -134,6 +135,9 @@ making search faster.
 
 The [saved index report](docs/benchmarks/persistent_index_results.md) compares opening a saved index
 with building it again.
+
+The [large saved index report](docs/benchmarks/large_persistence_results.md) includes durable save,
+warm load, and cold-load results for the 100 MiB profile.
 
 ## Sample Corpus
 

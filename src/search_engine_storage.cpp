@@ -4,16 +4,104 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
+#include <fcntl.h>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
 namespace {
+class FileDescriptor {
+  public:
+    explicit FileDescriptor(int value) noexcept : value_(value) {}
+
+    FileDescriptor(const FileDescriptor&) = delete;
+    FileDescriptor& operator=(const FileDescriptor&) = delete;
+
+    ~FileDescriptor() {
+        if (value_ != -1) {
+            static_cast<void>(::close(value_));
+        }
+    }
+
+    [[nodiscard]] int get() const noexcept {
+        return value_;
+    }
+
+    void close(const std::filesystem::path& path) {
+        const auto value = std::exchange(value_, -1);
+
+        if (::close(value) == -1) {
+            throw std::system_error(std::error_code(errno, std::generic_category()),
+                                    "Failed to close synchronized index path: " + path.string());
+        }
+    }
+
+  private:
+    int value_;
+};
+
+[[nodiscard]] int open_for_synchronization(const std::filesystem::path& path, int flags) {
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+
+    const auto descriptor = ::open(path.c_str(), flags);
+
+    if (descriptor == -1) {
+        throw std::system_error(std::error_code(errno, std::generic_category()),
+                                "Failed to open index path for synchronization: " + path.string());
+    }
+
+    return descriptor;
+}
+
+void synchronize_index_file(const std::filesystem::path& path) {
+    FileDescriptor descriptor(open_for_synchronization(path, O_RDONLY));
+
+#if defined(__APPLE__)
+    const auto result = ::fcntl(descriptor.get(), F_FULLFSYNC);
+#else
+    const auto result = ::fsync(descriptor.get());
+#endif
+
+    if (result == -1) {
+        throw std::system_error(std::error_code(errno, std::generic_category()),
+                                "Failed to synchronize index file: " + path.string());
+    }
+
+    descriptor.close(path);
+}
+
+void synchronize_parent_directory(const std::filesystem::path& path) {
+    auto directory = path.parent_path();
+
+    if (directory.empty()) {
+        directory = ".";
+    }
+
+    auto flags = O_RDONLY;
+
+#ifdef O_DIRECTORY
+    flags |= O_DIRECTORY;
+#endif
+
+    FileDescriptor descriptor(open_for_synchronization(directory, flags));
+
+    if (::fsync(descriptor.get()) == -1) {
+        throw std::system_error(std::error_code(errno, std::generic_category()),
+                                "Failed to synchronize index directory: " + directory.string());
+    }
+
+    descriptor.close(directory);
+}
+
 std::filesystem::path make_temporary_index_path(const std::filesystem::path& path) {
     auto temporary_path = path;
     temporary_path +=
@@ -206,7 +294,9 @@ void SearchEngine::save(const std::filesystem::path& path) const {
             throw std::runtime_error("Failed to finalize index checksum: " + path.string());
         }
 
+        synchronize_index_file(temporary_path);
         std::filesystem::rename(temporary_path, path);
+        synchronize_parent_directory(path);
     } catch (...) {
         std::error_code ignored_error;
         std::filesystem::remove(temporary_path, ignored_error);
@@ -241,45 +331,39 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
         throw std::runtime_error("Unsupported index version");
     }
 
-    std::uint32_t stored_checksum = 0;
+    const auto file_size = std::filesystem::file_size(path);
 
-    if (has_checksum) {
-        const auto file_size = std::filesystem::file_size(path);
-
-        if (file_size < index_format::checksum_size || !std::in_range<std::uint64_t>(file_size)) {
-            throw std::runtime_error("Index file is truncated");
-        }
-
-        const auto checksummed_size =
-            static_cast<std::uint64_t>(file_size) - index_format::checksum_size;
-
-        input.clear();
-        input.seekg(0, std::ios::beg);
-
-        if (!input) {
-            throw std::runtime_error("Failed to seek in index file");
-        }
-
-        const auto calculated_checksum = index_storage::calculate_crc32(input, checksummed_size);
-        stored_checksum = index_storage::read_uint32(input);
-
-        if (calculated_checksum != stored_checksum) {
-            throw std::runtime_error("Index checksum mismatch");
-        }
-
-        const auto header_prefix_size = static_cast<std::streamoff>(index_format::magic.size()) +
-                                        static_cast<std::streamoff>(sizeof(version));
-
-        input.clear();
-        input.seekg(header_prefix_size, std::ios::beg);
-
-        if (!input) {
-            throw std::runtime_error("Failed to seek in index file");
-        }
+    if (!std::in_range<std::uint64_t>(file_size)) {
+        throw std::runtime_error("Index file is too large");
     }
 
-    const auto document_count = index_storage::read_uint64(input);
-    const auto vocabulary_count = index_storage::read_uint64(input);
+    const auto index_file_size = static_cast<std::uint64_t>(file_size);
+
+    if (has_checksum && index_file_size < index_format::checksum_size) {
+        throw std::runtime_error("Index file is truncated");
+    }
+
+    const auto serialized_size =
+        has_checksum ? index_file_size - index_format::checksum_size : index_file_size;
+    const auto header_prefix_size =
+        static_cast<std::uint64_t>(index_format::magic.size()) + std::uint64_t{4};
+
+    if (serialized_size < header_prefix_size) {
+        throw std::runtime_error("Index file is truncated");
+    }
+
+    index_storage::Crc32 checksum;
+
+    if (has_checksum) {
+        checksum.update(std::string_view(magic.data(), magic.size()));
+        checksum.update_uint32(version);
+    }
+
+    index_storage::BoundedReader reader(input, serialized_size - header_prefix_size,
+                                        has_checksum ? &checksum : nullptr);
+
+    const auto document_count = reader.read_uint64();
+    const auto vocabulary_count = reader.read_uint64();
 
     if (document_count > index_format::max_document_count) {
         throw std::runtime_error("Document count exceeds limit");
@@ -294,6 +378,20 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
         throw std::runtime_error("Index counts cannot be represented");
     }
 
+    constexpr std::uint64_t minimum_document_bytes = 32;
+    constexpr std::uint64_t minimum_term_bytes = 32;
+
+    if (document_count > reader.remaining_bytes() / minimum_document_bytes) {
+        throw std::runtime_error("Document count exceeds remaining file data");
+    }
+
+    const auto bytes_after_minimum_documents =
+        reader.remaining_bytes() - document_count * minimum_document_bytes;
+
+    if (vocabulary_count > bytes_after_minimum_documents / minimum_term_bytes) {
+        throw std::runtime_error("Vocabulary count exceeds remaining file data");
+    }
+
     const auto document_count_size = static_cast<std::size_t>(document_count);
 
     SearchEngine engine;
@@ -305,11 +403,11 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
     for (std::size_t index = 0; index < document_count_size; ++index) {
         Document document;
 
-        document.path = index_storage::read_string(input, index_format::max_path_length);
-        document.title = index_storage::read_string(input, index_format::max_title_length);
-        document.body = index_storage::read_string(input, index_format::max_body_length);
+        document.path = reader.read_string(index_format::max_path_length);
+        document.title = reader.read_string(index_format::max_title_length);
+        document.body = reader.read_string(index_format::max_body_length);
 
-        const auto stored_length = index_storage::read_uint64(input);
+        const auto stored_length = reader.read_uint64();
 
         if (!std::in_range<std::size_t>(stored_length)) {
             throw std::runtime_error("Document length cannot be represented");
@@ -341,7 +439,7 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
     std::string previous_term;
 
     for (std::size_t index = 0; index < vocabulary_count_size; ++index) {
-        auto term = index_storage::read_string(input, index_format::max_term_length);
+        auto term = reader.read_string(index_format::max_term_length);
 
         if (term.empty()) {
             throw std::runtime_error("Index contains an empty term");
@@ -351,7 +449,7 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
             throw std::runtime_error("Index terms are not strictly sorted");
         }
 
-        const auto posting_count = index_storage::read_uint64(input);
+        const auto posting_count = reader.read_uint64();
 
         if (posting_count == 0 || posting_count > document_count) {
             throw std::runtime_error("Invalid posting count");
@@ -365,14 +463,20 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
             throw std::runtime_error("Posting count cannot be represented");
         }
 
+        constexpr std::uint64_t posting_bytes = 16;
+
+        if (posting_count > reader.remaining_bytes() / posting_bytes) {
+            throw std::runtime_error("Posting count exceeds remaining file data");
+        }
+
         total_posting_count += posting_count;
 
         std::vector<Posting> postings;
         postings.reserve(static_cast<std::size_t>(posting_count));
 
         for (std::uint64_t position = 0; position < posting_count; ++position) {
-            const auto stored_doc_id = index_storage::read_uint64(input);
-            const auto stored_frequency = index_storage::read_uint64(input);
+            const auto stored_doc_id = reader.read_uint64();
+            const auto stored_frequency = reader.read_uint64();
 
             if (stored_doc_id >= document_count) {
                 throw std::runtime_error("Posting contains invalid document ID");
@@ -414,8 +518,12 @@ SearchEngine SearchEngine::load(const std::filesystem::path& path) {
         throw std::runtime_error("Posting frequencies do not match document lengths");
     }
 
-    if (has_checksum && index_storage::read_uint32(input) != stored_checksum) {
-        throw std::runtime_error("Index checksum changed while loading");
+    if (reader.remaining_bytes() != 0) {
+        throw std::runtime_error("Index file contains trailing data");
+    }
+
+    if (has_checksum && index_storage::read_uint32(input) != checksum.value()) {
+        throw std::runtime_error("Index checksum mismatch");
     }
 
     const auto trailing_byte = input.peek();

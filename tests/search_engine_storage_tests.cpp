@@ -303,6 +303,42 @@ TEST_CASE("load rejects a document count above the limit") {
     std::filesystem::remove(index_path);
 }
 
+TEST_CASE("load rejects a permitted document count that cannot fit in the file") {
+    const auto index_path =
+        std::filesystem::temp_directory_path() / "mini_search_engine_impossible_doc_count.mse";
+
+    {
+        std::ofstream output(index_path, std::ios::binary | std::ios::trunc);
+        REQUIRE(output);
+
+        write_index_header(output, index_format::max_document_count, 0);
+    }
+
+    append_index_checksum(index_path);
+
+    CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
+
+    std::filesystem::remove(index_path);
+}
+
+TEST_CASE("load rejects a permitted vocabulary count that cannot fit in the file") {
+    const auto index_path =
+        std::filesystem::temp_directory_path() / "mini_search_engine_impossible_vocab_count.mse";
+
+    {
+        std::ofstream output(index_path, std::ios::binary | std::ios::trunc);
+        REQUIRE(output);
+
+        write_index_header(output, 0, index_format::max_vocabulary_count);
+    }
+
+    append_index_checksum(index_path);
+
+    CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
+
+    std::filesystem::remove(index_path);
+}
+
 TEST_CASE("load rejects an oversized declared string length") {
     const auto index_path =
         std::filesystem::temp_directory_path() / "mini_search_engine_oversized_string.mse";
@@ -313,6 +349,59 @@ TEST_CASE("load rejects an oversized declared string length") {
 
         write_index_header(output, 1, 0);
         index_storage::write_uint64(output, index_format::max_path_length + 1U);
+        index_storage::write_uint64(output, 0);
+        index_storage::write_uint64(output, 0);
+        index_storage::write_uint64(output, 0);
+    }
+
+    append_index_checksum(index_path);
+
+    CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
+
+    std::filesystem::remove(index_path);
+}
+
+TEST_CASE("load rejects an allowed string length that exceeds the remaining file data") {
+    const auto index_path =
+        std::filesystem::temp_directory_path() / "mini_search_engine_impossible_body_length.mse";
+
+    {
+        std::ofstream output(index_path, std::ios::binary | std::ios::trunc);
+        REQUIRE(output);
+
+        write_index_header(output, 1, 0);
+        index_storage::write_string(output, "");
+        index_storage::write_string(output, "");
+        index_storage::write_uint64(output, index_format::max_body_length);
+        index_storage::write_uint64(output, 0);
+    }
+
+    append_index_checksum(index_path);
+
+    CHECK_THROWS_AS(SearchEngine::load(index_path), std::runtime_error);
+
+    std::filesystem::remove(index_path);
+}
+
+TEST_CASE("load rejects a permitted posting count that cannot fit in the file") {
+    const auto index_path =
+        std::filesystem::temp_directory_path() / "mini_search_engine_impossible_postings.mse";
+
+    {
+        std::ofstream output(index_path, std::ios::binary | std::ios::trunc);
+        REQUIRE(output);
+
+        write_index_header(output, 1, 1);
+        index_storage::write_string(output, "");
+        index_storage::write_string(output, "");
+        index_storage::write_string(output, "");
+        index_storage::write_uint64(output, 0);
+        index_storage::write_string(output, "x");
+        index_storage::write_uint64(output, 1);
+
+        const std::string insufficient_posting_data(15, '\0');
+        output.write(insufficient_posting_data.data(),
+                     static_cast<std::streamsize>(insufficient_posting_data.size()));
     }
 
     append_index_checksum(index_path);

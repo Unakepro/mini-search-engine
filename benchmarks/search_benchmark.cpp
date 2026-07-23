@@ -7,9 +7,11 @@
 
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <exception>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -19,6 +21,8 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -49,6 +53,93 @@ class TemporaryIndexFile {
         return path_;
     }
 };
+
+class ColdLoadScope {
+  public:
+    explicit ColdLoadScope(const std::filesystem::path& path) {
+#if defined(__APPLE__)
+        descriptor_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+
+        if (descriptor_ == -1) {
+            throw std::system_error(std::error_code(errno, std::generic_category()),
+                                    "Cold-load index cannot be opened");
+        }
+
+        if (::fcntl(descriptor_, F_GLOBAL_NOCACHE, 1) == -1) {
+            const auto error = std::error_code(errno, std::generic_category());
+            static_cast<void>(::close(descriptor_));
+            descriptor_ = -1;
+            throw std::system_error(error, "Cold-load cache bypass cannot be enabled");
+        }
+#elif defined(__linux__)
+        const auto descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+
+        if (descriptor == -1) {
+            throw std::system_error(std::error_code(errno, std::generic_category()),
+                                    "Cold-load index cannot be opened");
+        }
+
+        const auto advice_error = ::posix_fadvise(descriptor, 0, 0, POSIX_FADV_DONTNEED);
+        const auto close_result = ::close(descriptor);
+
+        if (advice_error != 0) {
+            throw std::system_error(advice_error, std::generic_category(),
+                                    "Cold-load cache eviction failed");
+        }
+
+        if (close_result == -1) {
+            throw std::system_error(std::error_code(errno, std::generic_category()),
+                                    "Cold-load index cannot be closed");
+        }
+#else
+        static_cast<void>(path);
+        throw std::runtime_error("Cold-load benchmark is unsupported on this platform");
+#endif
+    }
+
+    ColdLoadScope(const ColdLoadScope&) = delete;
+    ColdLoadScope& operator=(const ColdLoadScope&) = delete;
+
+    ~ColdLoadScope() {
+#if defined(__APPLE__)
+        if (descriptor_ != -1) {
+            static_cast<void>(::fcntl(descriptor_, F_GLOBAL_NOCACHE, 0));
+            static_cast<void>(::close(descriptor_));
+        }
+#endif
+    }
+
+    void finish() {
+#if defined(__APPLE__)
+        if (::fcntl(descriptor_, F_GLOBAL_NOCACHE, 0) == -1) {
+            throw std::system_error(std::error_code(errno, std::generic_category()),
+                                    "Cold-load cache bypass cannot be disabled");
+        }
+
+        const auto descriptor = std::exchange(descriptor_, -1);
+
+        if (::close(descriptor) == -1) {
+            throw std::system_error(std::error_code(errno, std::generic_category()),
+                                    "Cold-load index cannot be closed");
+        }
+#endif
+    }
+
+  private:
+#if defined(__APPLE__)
+    int descriptor_{-1};
+#endif
+};
+
+std::string_view cold_load_method() {
+#if defined(__APPLE__)
+    return "macOS F_GLOBAL_NOCACHE";
+#elif defined(__linux__)
+    return "Linux POSIX_FADV_DONTNEED";
+#else
+    return "unsupported";
+#endif
+}
 
 void make_version_one_index(const std::filesystem::path& source,
                             const std::filesystem::path& destination) {
@@ -244,6 +335,35 @@ std::vector<double> measure_loading(const BenchmarkOptions& options,
     return samples;
 }
 
+std::vector<double> measure_cold_loading(const BenchmarkOptions& options,
+                                         const std::filesystem::path& index_path,
+                                         std::span<const SearchResult> expected_results) {
+    const std::string query(benchmark_common_term);
+
+    for (std::size_t run = 0; run < options.warmup_count; ++run) {
+        ColdLoadScope cold_load(index_path);
+        const auto engine = SearchEngine::load(index_path);
+        cold_load.finish();
+        verify_loaded_results(engine.search(query, indexing_validation_top_k), expected_results);
+    }
+
+    std::vector<double> samples;
+    samples.reserve(options.iteration_count);
+
+    for (std::size_t run = 0; run < options.iteration_count; ++run) {
+        ColdLoadScope cold_load(index_path);
+        const auto start = std::chrono::steady_clock::now();
+        const auto engine = SearchEngine::load(index_path);
+        const auto end = std::chrono::steady_clock::now();
+        cold_load.finish();
+
+        samples.push_back(elapsed_milliseconds(start, end));
+        verify_loaded_results(engine.search(query, indexing_validation_top_k), expected_results);
+    }
+
+    return samples;
+}
+
 QuerySamples measure_queries(const SearchEngine& engine, const BenchmarkOptions& options,
                              std::string_view query_text, std::size_t top_k) {
     const std::string query(query_text);
@@ -329,6 +449,12 @@ int run_benchmark(const BenchmarkOptions& options) {
         measure_loading(options, version_one_index_file.path(), persistence_validation_results);
     const auto loading_samples =
         measure_loading(options, index_file.path(), persistence_validation_results);
+    std::vector<double> cold_loading_samples;
+
+    if (options.cold_load_requested) {
+        cold_loading_samples =
+            measure_cold_loading(options, index_file.path(), persistence_validation_results);
+    }
 
     std::vector<QueryMeasurement> query_measurements;
     query_measurements.reserve(query_scenarios.size() * top_k_values.size());
@@ -376,6 +502,15 @@ int run_benchmark(const BenchmarkOptions& options) {
     std::cout << "  Checksum median overhead: " << checksum_extra_ms << " ms ("
               << checksum_load_overhead << "x total load time)\n";
     std::cout << "  Rebuild/load median ratio: " << rebuild_to_load_ratio << "x\n\n";
+
+    if (options.cold_load_requested) {
+        const auto cold_loading_summary = summarize_benchmark_samples(cold_loading_samples);
+        print_summary("Index cold load v2 (CRC32)", cold_loading_summary);
+        std::cout << "  Cache method: " << cold_load_method() << '\n';
+        std::cout << "  Rebuild/cold-load median ratio: "
+                  << indexing_summary.median / cold_loading_summary.median << "x\n\n";
+    }
+
     print_query_measurements(query_measurements);
 
     return 0;

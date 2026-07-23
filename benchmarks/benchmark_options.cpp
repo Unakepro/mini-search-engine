@@ -47,6 +47,7 @@ BenchmarkOptions parse_benchmark_options(const std::vector<std::string>& argumen
     bool corpus_seen = false;
     bool warmup_seen = false;
     bool iterations_seen = false;
+    bool cold_load_seen = false;
     bool help_seen = false;
 
     for (std::size_t position = 0; position < arguments.size(); ++position) {
@@ -62,6 +63,10 @@ BenchmarkOptions parse_benchmark_options(const std::vector<std::string>& argumen
             options.iteration_count = parse_count(option_value(arguments, position, argument),
                                                   argument, maximum_benchmark_iteration_count);
             iterations_seen = true;
+        } else if (argument == "--cold-load") {
+            ensure_not_seen(cold_load_seen, argument);
+            options.cold_load_requested = true;
+            cold_load_seen = true;
         } else if (argument == "--help") {
             ensure_not_seen(help_seen, argument);
             options.help_requested = true;
@@ -85,5 +90,6 @@ std::string benchmark_usage(std::string_view program_name) {
            "Options:\n"
            "  --warmup <count>     Unmeasured runs before each benchmark (default: 5)\n"
            "  --iterations <count> Measured runs used for statistics (default: 30)\n"
+           "  --cold-load          Measure v2 loads with the filesystem cache bypassed\n"
            "  --help               Show this help message\n";
 }

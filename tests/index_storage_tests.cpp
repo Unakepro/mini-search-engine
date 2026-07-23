@@ -145,3 +145,67 @@ TEST_CASE("CRC32 rejects truncated input") {
 
     CHECK_THROWS_AS(index_storage::calculate_crc32(input, 10), std::runtime_error);
 }
+
+TEST_CASE("CRC32 can be calculated incrementally") {
+    index_storage::Crc32 checksum;
+
+    checksum.update("123");
+    checksum.update("456");
+    checksum.update("789");
+
+    CHECK(checksum.value() == 0xCBF43926U);
+}
+
+TEST_CASE("bounded reader rejects fields larger than the remaining data") {
+    SECTION("integer") {
+        std::istringstream input{std::string(4, '\0')};
+        index_storage::BoundedReader reader(input, 3);
+
+        CHECK_THROWS_AS(reader.read_uint32(), std::runtime_error);
+    }
+
+    SECTION("string contents") {
+        std::ostringstream output;
+        index_storage::write_uint64(output, 1024);
+        std::istringstream input{output.str()};
+        index_storage::BoundedReader reader(input, 8);
+
+        CHECK_THROWS_AS(reader.read_string(1024), std::runtime_error);
+    }
+}
+
+TEST_CASE("bounded reader tracks consumed bytes") {
+    std::ostringstream output;
+    index_storage::write_uint32(output, 7);
+    index_storage::write_uint64(output, 9);
+    std::istringstream input{output.str()};
+    index_storage::BoundedReader reader(input, 12);
+
+    CHECK(reader.read_uint32() == 7);
+    CHECK(reader.remaining_bytes() == 8);
+    CHECK(reader.read_uint64() == 9);
+    CHECK(reader.remaining_bytes() == 0);
+}
+
+TEST_CASE("bounded reader updates CRC32 while parsing fields") {
+    std::ostringstream output;
+    index_storage::write_uint32(output, 7);
+    index_storage::write_uint64(output, 9);
+    index_storage::write_string(output, "cat");
+
+    const auto serialized = output.str();
+    std::istringstream expected_input{serialized};
+    const auto expected = index_storage::calculate_crc32(
+        expected_input, static_cast<std::uint64_t>(serialized.size()));
+
+    std::istringstream input{serialized};
+    index_storage::Crc32 checksum;
+    index_storage::BoundedReader reader(input, static_cast<std::uint64_t>(serialized.size()),
+                                        &checksum);
+
+    CHECK(reader.read_uint32() == 7);
+    CHECK(reader.read_uint64() == 9);
+    CHECK(reader.read_string(3) == "cat");
+    CHECK(reader.remaining_bytes() == 0);
+    CHECK(checksum.value() == expected);
+}
