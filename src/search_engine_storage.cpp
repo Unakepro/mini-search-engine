@@ -684,8 +684,7 @@ std::unique_ptr<VerifiedIndexFile> verify_open_index(FileDescriptor descriptor,
         throw std::runtime_error("Failed while checking end of index file");
     }
 
-    // The analyzer field is protected by the checksum. Check compatibility only after validating
-    // that checksum so a damaged header is reported as corruption rather than as a migration case.
+    // Check the protected analyzer version only after validating the checksum.
     if (analyzer_version != index_format::analyzer_version) {
         throw std::runtime_error(
             "Unsupported index analyzer version: " + std::to_string(analyzer_version) +
@@ -920,9 +919,7 @@ struct DestinationSnapshot {
     bool exists{false};
     FileIdentity identity{};
     mode_t permissions{S_IRUSR | S_IWUSR};
-    // Keep the descriptor used for validation open until after renameat(). Besides avoiding a
-    // pathname reopen, this pins the validated inode so its device/inode pair cannot be recycled
-    // while the replacement is being prepared.
+    // Keep the validated file open until renameat() so its identity cannot be reused.
     FileDescriptor pinned_descriptor{-1};
 };
 
@@ -1075,9 +1072,7 @@ struct AllocationFailureErrors {
 };
 
 const AllocationFailureErrors& allocation_failure_errors() {
-    // Force construction before save_impl performs filesystem changes. std::runtime_error's copy
-    // constructor is noexcept, so a later persistent allocation failure can still throw a
-    // state-bearing preallocated error.
+    // Create these errors before changing files, so allocation failures still keep their state.
     static const AllocationFailureErrors errors;
     return errors;
 }
@@ -1269,7 +1264,7 @@ IndexSaveState SearchEngine::save_impl(const std::filesystem::path& path,
         terms.push_back(&entry);
     }
 
-    // The comparator orders by term bytes, never by pointer value; serialization is deterministic.
+    // Sort terms by text so saved indexes are stable.
     // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
     std::sort(terms.begin(), terms.end(),
               [](const auto* left, const auto* right) { return left->first < right->first; });
@@ -1368,9 +1363,7 @@ IndexSaveState SearchEngine::save_impl(const std::filesystem::path& path,
         throw std::bad_alloc{};
     }
 
-    // Keep the synchronized inode pinned through renameat(). Once the namespace commit succeeds,
-    // attempt every remaining durability step even if an earlier one reports an error: a close
-    // failure must not prevent synchronization of the retained directory descriptor.
+    // After renameat(), try every remaining sync step even if one fails.
     std::exception_ptr durability_failure;
 
     try {

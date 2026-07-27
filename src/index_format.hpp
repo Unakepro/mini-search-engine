@@ -11,14 +11,10 @@ inline constexpr std::array<char, 8> magic{
     'M', 'S', 'E', 'I', 'N', 'D', 'E', 'X',
 };
 
-// The format version identifies the binary layout. The analyzer version independently identifies
-// the token semantics used to build the persisted postings. A change to normalization, case
-// folding, token boundaries, or invalid-input policy must increment analyzer_version even when the
-// surrounding binary layout is unchanged.
+// Format version describes file bytes; analyzer version describes token rules.
 inline constexpr std::uint32_t format_version = 3U;
 inline constexpr std::uint32_t analyzer_version = text_analyzer_version;
 
-// Kept as a source-compatibility alias for existing format helpers and resource-limit fixtures.
 inline constexpr std::uint32_t version = format_version;
 inline constexpr std::uint64_t checksum_size = 4;
 inline constexpr std::uint64_t header_prefix_bytes =
@@ -26,8 +22,6 @@ inline constexpr std::uint64_t header_prefix_bytes =
 inline constexpr std::uint64_t fixed_index_file_bytes =
     header_prefix_bytes + std::uint64_t{8} + std::uint64_t{8} + checksum_size;
 
-// Compatibility aliases for code that needs the default wire-policy bounds. Runtime operations use
-// an injected ResourceLimits value rather than these aliases.
 inline constexpr std::uint64_t max_document_count = default_max_document_count;
 inline constexpr std::uint64_t max_vocabulary_count = default_max_unique_terms;
 inline constexpr std::uint64_t max_total_posting_count = default_max_total_postings;

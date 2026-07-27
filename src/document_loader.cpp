@@ -62,8 +62,7 @@ fs::path resolve_allowed_root_symlinks(const fs::path& path, const fs::path& dis
         current_path /= component;
 
         if (fs::is_symlink(fs::symlink_status(current_path))) {
-            // macOS exposes system paths such as /var and /tmp through root-level symlinks. Their
-            // parent is the filesystem root rather than a caller-controlled corpus ancestor.
+            // macOS uses root-level links for paths such as /var and /tmp.
             if (current_path.parent_path() == absolute_path.root_path()) {
                 current_path = fs::canonical(current_path);
                 continue;

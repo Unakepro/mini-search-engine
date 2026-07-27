@@ -1567,8 +1567,7 @@ TEST_CASE("concurrent loads observe complete old or new indexes during replaceme
     }
 
     REQUIRE(pinned_old_load.has_value());
-    // Catch2 REQUIRE aborts this test when empty, but clang-tidy cannot infer that through the
-    // assertion macro.
+    // REQUIRE stops this test when the value is empty.
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     const auto& loaded_old = pinned_old_load.value();
     const auto old_results = loaded_old.search("cache", 10);

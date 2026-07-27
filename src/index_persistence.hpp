@@ -5,17 +5,15 @@
 #include <string>
 #include <type_traits>
 
-// Persistence has a namespace-commit boundary at renameat(). Before that boundary, failure leaves
-// the destination entry unchanged by this operation. After it, the new, already file-synchronized
-// index is visible even if synchronizing the directory fails.
+// Before renameat(), the old index is unchanged. Afterwards, the new index may already be visible.
 enum class IndexSaveState : std::uint8_t {
-    // renameat() was not invoked. Handled failures attempt identity-checked temporary cleanup.
+    // renameat() was not called.
     not_committed,
-    // renameat() returned an error, which can be ambiguous on remote/network filesystems.
+    // A failed rename can be ambiguous on network filesystems.
     commit_unknown,
-    // renameat() succeeded, but a post-commit close or durability operation did not complete.
+    // The new index is visible, but syncing did not finish.
     committed_not_durable,
-    // The file, atomic namespace replacement, and parent directory were all synchronized.
+    // The file and its directory were synchronized.
     committed_and_durable,
 };
 

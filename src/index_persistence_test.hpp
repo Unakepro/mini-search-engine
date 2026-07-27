@@ -24,8 +24,6 @@ enum class IndexSaveOperation : std::uint8_t {
     synchronize_directory,
 };
 
-// Deterministic fault and race controls used only by persistence tests. Production callers use
-// SearchEngine::save(), which never supplies these hooks.
 struct IndexPersistenceTestHooks {
     std::vector<std::string> temporary_name_candidates;
     std::optional<IndexSaveCheckpoint> fail_at;

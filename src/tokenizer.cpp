@@ -127,9 +127,7 @@ bool is_ascii(std::string_view input) {
     return std::all_of(input.begin(), input.end(), [](unsigned char byte) { return byte < 0x80U; });
 }
 
-// Analyzer v1 deliberately uses character unigrams for scripts that normally
-// require language-specific segmentation. This gives deterministic CJK
-// matching without pretending that category runs are dictionary words.
+// CJK text is indexed one character at a time for predictable matching.
 bool is_cjk_character(utf8proc_int32_t codepoint) {
     const auto in_range = [codepoint](utf8proc_int32_t first, utf8proc_int32_t last) {
         return codepoint >= first && codepoint <= last;
@@ -192,10 +190,7 @@ SourceClusterKind classify_source_cluster(std::string_view cluster) {
         } else if (!is_separator(codepoint) && is_symbol(codepoint) &&
                    (property->decomp_seqindex != std::numeric_limits<utf8proc_uint16_t>::max() ||
                     property->casefold_seqindex != std::numeric_limits<utf8proc_uint16_t>::max())) {
-            // Some compatibility symbols normalize into searchable letters
-            // or numbers (for example, U+2116 NUMERO SIGN). Keep them in the
-            // surrounding normalization span, then classify the normalized
-            // output using the same token rules.
+            // Some symbols become letters or numbers after normalization.
             has_normalizable_symbol = true;
         }
 
@@ -216,9 +211,7 @@ void flush_token(TokenAccumulator& active, std::vector<AnalyzedToken>& tokens,
         return;
     }
 
-    // Preserve the original analyzer's one-character filtering in terms of
-    // Unicode characters rather than UTF-8 bytes. CJK unigrams are the
-    // explicit analyzer-v1 exception.
+    // Ignore one-character terms, except CJK characters.
     if ((active.is_cjk || active.meaningful_characters > 1U) &&
         !stop_words().contains(active.term)) {
         token_count.add(1);
@@ -383,7 +376,6 @@ void analyze_graphemes(std::string_view input, std::uint64_t maximum_term_bytes,
         if (utf8proc_grapheme_break_stateful(previous_codepoint, codepoint, &grapheme_state) != 0) {
             consume_cluster(position);
             cluster_begin = position;
-            // utf8proc explicitly permits resetting this state after a break.
             grapheme_state = 0;
         }
 
@@ -411,17 +403,13 @@ std::vector<AnalyzedToken> analyze_tokens(std::string_view input, std::uint64_t 
     std::vector<AnalyzedToken> tokens;
     ResourceCounter token_count{"max_tokens_per_text", maximum_token_count};
 
-    // ASCII is an exact subset of analyzer v1: NFKC is identity, full case
-    // folding is A-Z to a-z, and Unicode categories match these explicit
-    // ranges. Keeping this fast path avoids Unicode-library allocation for
-    // the common benchmark and English-corpus case.
+    // Fast path for ASCII avoids Unicode-library allocations.
     if (is_ascii(input)) {
         analyze_ascii(input, maximum_term_bytes, tokens, token_count);
         return tokens;
     }
 
-    // Validate the complete input before constructing any result so malformed
-    // suffixes cannot produce a partial analysis.
+    // Validate first so invalid input never produces partial results.
     validate_utf8(input);
     analyze_graphemes(input, maximum_term_bytes, tokens, token_count);
 

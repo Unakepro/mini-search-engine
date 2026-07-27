@@ -46,9 +46,7 @@ class SearchEngine {
     void build(std::vector<Document> documents);
     void build(std::vector<Document> documents, const ResourceLimits& limits);
 
-    // A normal return is committed_and_durable. IndexSaveError::state() distinguishes a failure
-    // before commit from an uncertain rename result and a visible commit lacking directory
-    // durability; callers must not treat the latter two as "nothing changed".
+    // A successful save is durable. On error, state() shows whether the index may already exist.
     IndexSaveState save(const std::filesystem::path& path) const;
     IndexSaveState save(const std::filesystem::path& path, const ResourceLimits& limits) const;
     IndexSaveState save_for_testing(const std::filesystem::path& path, const ResourceLimits& limits,
