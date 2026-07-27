@@ -117,7 +117,7 @@ struct OpenDocument {
 };
 
 [[nodiscard]] struct stat descriptor_status(int descriptor, const fs::path& display_path) {
-    struct stat status{};
+    struct stat status {};
 
     if (::fstat(descriptor, &status) == -1) {
         throw std::system_error(std::error_code(errno, std::generic_category()),
@@ -156,7 +156,7 @@ std::uint64_t size_for_resource_accounting(std::size_t value, std::string_view c
 [[noreturn]] void throw_open_error(int error, int directory_descriptor,
                                    const std::string& component, const fs::path& display_path,
                                    std::string_view description) {
-    struct stat status{};
+    struct stat status {};
 
     if (::fstatat(directory_descriptor, component.c_str(), &status, AT_SYMLINK_NOFOLLOW) == 0 &&
         S_ISLNK(status.st_mode)) {

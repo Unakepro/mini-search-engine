@@ -120,7 +120,7 @@ struct FileIdentity {
 }
 
 [[nodiscard]] struct stat descriptor_status(int descriptor, std::string_view description) {
-    struct stat status{};
+    struct stat status {};
 
     if (::fstat(descriptor, &status) == -1) {
         throw std::system_error(std::error_code(errno, std::generic_category()),
@@ -277,7 +277,7 @@ class OwnedTemporaryFile {
     }
 
     void require_owned_entry() const {
-        struct stat status{};
+        struct stat status {};
 
         if (!identity_is_known_ ||
             ::fstatat(directory_descriptor_, name_.c_str(), &status, AT_SYMLINK_NOFOLLOW) == -1 ||
@@ -300,7 +300,7 @@ class OwnedTemporaryFile {
             return;
         }
 
-        struct stat status{};
+        struct stat status {};
 
         if (::fstatat(directory_descriptor_, name_.c_str(), &status, AT_SYMLINK_NOFOLLOW) == 0 &&
             S_ISREG(status.st_mode) && same_identity(status, identity_)) {
@@ -928,7 +928,7 @@ DestinationSnapshot validate_existing_index_output(int directory_descriptor,
                                                    const std::filesystem::path& path,
                                                    const ResourceLimits& requested_limits) {
     const std::string owned_filename(filename);
-    struct stat directory_entry_status{};
+    struct stat directory_entry_status {};
 
     if (::fstatat(directory_descriptor, owned_filename.c_str(), &directory_entry_status,
                   AT_SYMLINK_NOFOLLOW) == -1) {
@@ -983,7 +983,7 @@ void require_destination_unchanged(int directory_descriptor, std::string_view fi
                                    const std::filesystem::path& path,
                                    const DestinationSnapshot& expected) {
     const std::string owned_filename(filename);
-    struct stat status{};
+    struct stat status {};
 
     if (::fstatat(directory_descriptor, owned_filename.c_str(), &status, AT_SYMLINK_NOFOLLOW) ==
         -1) {

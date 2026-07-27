@@ -91,7 +91,7 @@ std::string bytes_to_hex(std::string_view bytes) {
 }
 
 mode_t file_permissions(const std::filesystem::path& path) {
-    struct stat status{};
+    struct stat status {};
 
     if (::lstat(path.c_str(), &status) == -1) {
         throw std::runtime_error("Test file cannot be inspected");
