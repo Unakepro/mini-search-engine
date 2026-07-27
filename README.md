@@ -7,7 +7,6 @@ snippets, and save its index for later use.
 
 ## Demo
 
-<!-- Optional: add a GIF or short video here later. -->
 <!-- Example: ![Demo](docs/demo/search_demo.gif) -->
 
 A short demo can show a query, the best results, snippets, and search time.
