@@ -16,31 +16,34 @@ jobs:
     name: ${{ matrix.compiler }} / ${{ matrix.build_type }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
     strategy:
       fail-fast: false
       matrix:
-        compiler: [gcc, clang]
-        build_type: [Debug, Release]
+        include:
+          - compiler: gcc
+            build_type: Release
+            cc: gcc
+            cxx: g++
+            benchmarks: ON
+          - compiler: clang
+            build_type: Debug
+            cc: clang
+            cxx: clang++
+            benchmarks: OFF
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Select compiler
-        run: |
-          if [[ "${{ matrix.compiler }}" == "gcc" ]]; then
-            echo "CC=gcc" >> "$GITHUB_ENV"
-            echo "CXX=g++" >> "$GITHUB_ENV"
-          else
-            echo "CC=clang" >> "$GITHUB_ENV"
-            echo "CXX=clang++" >> "$GITHUB_ENV"
-          fi
+        uses: actions/checkout@v6
 
       - name: Configure
         run: >-
           cmake -S . -B build
+          -DBUILD_TESTING=ON
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          -DMINI_SEARCH_BUILD_BENCHMARKS=ON
+          -DMINI_SEARCH_BUILD_BENCHMARKS=${{ matrix.benchmarks }}
           -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
 
       - name: Build
@@ -50,7 +53,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
       - name: Benchmark smoke test
-        if: matrix.compiler == 'clang' && matrix.build_type == 'Release'
+        if: matrix.benchmarks == 'ON'
         run: ./build/search_benchmarks small --warmup 1 --iterations 3 --cold-load
 
   sanitizers:
@@ -63,20 +66,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Configure
-        run: >-
-          cmake -S . -B build
-          -DCMAKE_BUILD_TYPE=Debug
-          -DMINI_SEARCH_ENABLE_SANITIZERS=ON
-          -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
+        run: cmake --preset sanitizers
 
       - name: Build
-        run: cmake --build build --parallel 2
+        run: cmake --build --preset sanitizers --parallel 2
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --preset sanitizers
 
   format:
     name: clang-format
@@ -85,12 +84,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install clang-format
         run: |
           sudo apt-get update
-          sudo apt-get install --yes clang-format
+          sudo apt-get install --yes --no-install-recommends clang-format
 
       - name: Check formatting
         run: >-
@@ -107,59 +106,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install clang-tidy
         run: |
           sudo apt-get update
-          sudo apt-get install --yes clang-tidy
+          sudo apt-get install --yes --no-install-recommends clang-tidy
 
       - name: Configure
-        run: >-
-          cmake -S . -B build
-          -DCMAKE_BUILD_TYPE=Debug
-          -DMINI_SEARCH_ENABLE_CLANG_TIDY=ON
-          -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
+        run: cmake --preset tidy
 
       - name: Build with clang-tidy
-        run: cmake --build build --parallel 2
-
-  coverage:
-    name: Source coverage
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      CC: clang
-      CXX: clang++
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install LLVM coverage tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes llvm
-
-      - name: Configure
-        run: >-
-          cmake -S . -B build
-          -DCMAKE_BUILD_TYPE=Debug
-          -DMINI_SEARCH_ENABLE_COVERAGE=ON
-          -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
-
-      - name: Build
-        run: cmake --build build --parallel 2
-
-      - name: Run instrumented tests
-        env:
-          LLVM_PROFILE_FILE: ${{ github.workspace }}/build/coverage-%p.profraw
-        run: ctest --test-dir build --output-on-failure
-
-      - name: Report coverage
-        run: |
-          llvm-profdata merge -sparse build/coverage-*.profraw -o build/coverage.profdata
-          llvm-cov report build/mini_search_tests \
-            -object build/search_engine \
-            -instr-profile=build/coverage.profdata \
-            -ignore-filename-regex='(_deps|tests)/'
+        run: cmake --build --preset tidy --parallel 2

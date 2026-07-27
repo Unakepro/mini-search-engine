@@ -3,6 +3,10 @@
 This report records the large persistence benchmark after adding bounded index reads, durable
 atomic saves, and an optional cold-load measurement.
 
+The measurements are historical format-v2 results. They predate Unicode analyzer version 1 and
+index format version 3; the current benchmark writes v3 indexes and reports the analyzer version in
+its load labels. Rerun the benchmark before using these values for current capacity planning.
+
 ## Environment
 
 | Item | Value |
@@ -21,7 +25,11 @@ atomic saves, and an optional cold-load measurement.
 - Every operation used 5 warm-ups followed by 30 measured runs.
 - The saved version 2 index includes its CRC32 checksum.
 - Save time includes validation, serialization, checksum generation, `F_FULLFSYNC` of the temporary
-  file, atomic replacement, and synchronization of the parent directory.
+  file, atomic replacement, and synchronization of the parent directory. The current implementation
+  performs those operations through one exclusively created temporary-file descriptor and one
+  retained parent-directory descriptor, pins validated source and destination inodes through
+  `renameat`, and reports post-commit durability failures separately; these historical timings
+  predate that descriptor-rooted rewrite and were not remeasured.
 - Warm loads use the operating system's filesystem cache.
 - Cold loads use macOS `F_GLOBAL_NOCACHE` for the index file. This bypasses normal file caching
   without clearing the complete system cache.
@@ -50,14 +58,11 @@ The validation query returned 10 results with checksum `17483127189650298159`.
 |---|---:|---:|---:|---:|
 | Build | 1432.608 ms | 1455.921 ms | 1610.580 ms | 1648.359 ms |
 | Durable save v2 | 484.840 ms | 523.977 ms | 574.912 ms | 594.804 ms |
-| Warm load v1, no checksum | 92.354 ms | 96.353 ms | 122.786 ms | 143.683 ms |
 | Warm load v2, CRC32 | 386.911 ms | 393.022 ms | 435.329 ms | 436.141 ms |
 | Cold load v2, CRC32 | 394.687 ms | 611.259 ms | 1598.829 ms | 1646.543 ms |
 
 | Comparison | Result |
 |---|---:|
-| CRC32 median extra time | 296.668 ms |
-| CRC32 total warm-load change | 4.079x |
 | Rebuild / warm v2 load | 3.704x |
 | Rebuild / cold v2 load | 2.382x |
 | Cold / warm v2 load | 1.555x |

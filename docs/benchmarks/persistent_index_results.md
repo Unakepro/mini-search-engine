@@ -1,8 +1,14 @@
 # Persistent Index Benchmark Results
 
-This report first measures the versioned persistent-index implementation introduced in commit
-`49bf039`. It compares loading a saved index with rebuilding the same index from an in-memory
-document corpus. A later section measures the CRC32 checksum added in commit `fb17d9a`.
+This report records historical measurements of the checksum-protected persistent-index format
+introduced in commit `fb17d9a`. It compares loading a saved version 2 index with rebuilding the same
+index from an in-memory document corpus. A later section records a historical single-pass
+checksum-loading optimization; the current loader deliberately uses separate checksum-validation and
+semantic-parsing passes so corrupt input is rejected before large index allocations.
+
+These numbers predate Unicode analyzer version 1 and index format version 3. The current benchmark
+executable writes v3 indexes and labels them `analyzer v1`; rerun it before using these historical
+v2 measurements for capacity or latency decisions.
 
 ## Environment
 
@@ -25,8 +31,10 @@ document corpus. A later section measures the CRC32 checksum added in commit `fb
 - Small and medium profiles use the existing deterministic benchmark corpus.
 - Each indexing, save, and load measurement uses 5 unmeasured warm-ups followed by 30 measured
   iterations.
-- Save timing includes validation, serialization, writing, and closing the index file. It does not
-  force durable storage with `fsync`.
+- The recorded save timing includes the historical validation, serialization, writing, and close
+  path; that implementation did not force durable storage with `fsync`. The current benchmark also
+  includes temporary-file synchronization, descriptor-relative rename, and parent-directory
+  synchronization, so newly collected save times are not directly comparable to this table.
 - Load timing includes reading, validation, allocation, and reconstruction of searchable state. It
   does not include a query.
 - After every load, the benchmark runs the common-term validation query and checks document IDs,
@@ -51,10 +59,10 @@ cmake --build --preset benchmarks --parallel 2
 
 | Profile | Documents | Corpus size | Index size | Index overhead | Build median | Save median | Load median | Rebuild/load |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Small | 100 | 1,048,576 B | 1,189,765 B | 13.5% | 24.814 ms | 3.451 ms | 1.377 ms | 18.024x |
-| Medium | 1,000 | 10,485,760 B | 11,887,037 B | 13.4% | 244.308 ms | 30.702 ms | 14.113 ms | 17.311x |
+| Small | 100 | 1,048,576 B | 1,189,769 B | 13.5% | 14.135 ms | 5.293 ms | 3.717 ms | 3.803x |
+| Medium | 1,000 | 10,485,760 B | 11,887,041 B | 13.4% | 143.271 ms | 48.132 ms | 38.531 ms | 3.718x |
 
-## Raw Results
+## Version 2 Load Results
 
 ### Small Profile
 
@@ -62,11 +70,9 @@ cmake --build --preset benchmarks --parallel 2
 - Validation results: 10
 - Result checksum: `8678831921566605427`
 
-| Operation | Minimum | Median | p95 | Maximum |
-|---|---:|---:|---:|---:|
-| Build | 24.452 ms | 24.814 ms | 39.488 ms | 40.520 ms |
-| Save | 3.106 ms | 3.451 ms | 3.843 ms | 3.920 ms |
-| Load | 1.364 ms | 1.377 ms | 1.446 ms | 1.522 ms |
+| Minimum | Median | p95 | Maximum |
+|---:|---:|---:|---:|
+| 3.674 ms | 3.717 ms | 3.934 ms | 3.958 ms |
 
 ### Medium Profile
 
@@ -74,87 +80,50 @@ cmake --build --preset benchmarks --parallel 2
 - Validation results: 10
 - Result checksum: `8240600474058497992`
 
-| Operation | Minimum | Median | p95 | Maximum |
-|---|---:|---:|---:|---:|
-| Build | 243.342 ms | 244.308 ms | 245.577 ms | 245.917 ms |
-| Save | 18.431 ms | 30.702 ms | 33.275 ms | 34.838 ms |
-| Load | 13.576 ms | 14.113 ms | 14.575 ms | 14.617 ms |
+| Minimum | Median | p95 | Maximum |
+|---:|---:|---:|---:|
+| 37.933 ms | 38.531 ms | 39.180 ms | 39.221 ms |
 
 ## Interpretation
 
-- Loading the persistent index is approximately 17–18 times faster than rebuilding it for both
-  measured profiles.
+- Loading the version 2 persistent index is approximately 3.7–3.8 times faster than rebuilding it
+  for both measured profiles.
 - Index size scales linearly with the corpus in these profiles and is approximately 13.4–13.5%
   larger than the source body text. The file also contains document metadata, document lengths,
   vocabulary terms, and postings.
 - The loaded index produces the same validation rankings, scores, and snippets as the index built
   directly from the corpus.
-- Save latency is substantially lower than build latency, but it is not a durability measurement
-  because the benchmark does not force the operating system to flush data to physical storage.
+- The recorded save latency is substantially lower than build latency, but it is not a durability
+  measurement because the historical implementation did not force the operating system to flush
+  data to physical storage. The current save measurement does include the durability operations
+  described above.
 
-## CRC32 Checksum Impact
+## Checksum-Protected Format History
 
-Index format version 2 adds a four-byte CRC32 checksum. Loading checks the complete file before
-reading its documents and postings.
+Index format version 2 added a four-byte CRC32 checksum. Version 3 retains that checksum unchanged
+and adds a checksummed analyzer-version field. The current loader first checks the logical file-size
+limit, streams over the serialized payload to validate the stored CRC32, and only then rewinds and
+parses documents, terms, and postings under the configured resource limits. File size, both passes,
+and all seeks use one retained file descriptor, so an atomic pathname replacement cannot mix two
+index inodes. This two-pass order prevents a checksum-invalid file from driving large semantic
+allocations. The measurements above are retained as historical results and were not rerun after
+either the restored loading order or the v3 migration.
 
-To measure only this extra work, the benchmark loads two copies of the same index in one run:
+## Historical Single-Pass Checksum Loading Experiment
 
-- version 1 contains no checksum;
-- version 2 contains the CRC32 checksum;
-- both versions return the same document IDs, scores, and snippets;
-- each version uses 5 warm-ups and 30 measured loads;
-- repeated loads use the operating system's filesystem cache.
-
-### Summary
-
-| Profile | Build median | Save v2 median | Load v1 | Load v2 | CRC32 extra time | Total load change | Rebuild/load v2 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Small | 14.135 ms | 5.293 ms | 0.802 ms | 3.717 ms | 2.915 ms | 4.632x | 3.803x |
-| Medium | 143.271 ms | 48.132 ms | 8.608 ms | 38.531 ms | 29.923 ms | 4.476x | 3.718x |
-
-The version 2 index is exactly four bytes larger:
-
-| Profile | Version 1 | Version 2 |
-|---|---:|---:|
-| Small | 1,189,765 B | 1,189,769 B |
-| Medium | 11,887,037 B | 11,887,041 B |
-
-### Raw Load Results
-
-| Profile | Format | Minimum | Median | p95 | Maximum |
-|---|---|---:|---:|---:|---:|
-| Small | v1, no checksum | 0.770 ms | 0.802 ms | 0.946 ms | 1.044 ms |
-| Small | v2, CRC32 | 3.674 ms | 3.717 ms | 3.934 ms | 3.958 ms |
-| Medium | v1, no checksum | 8.153 ms | 8.608 ms | 9.186 ms | 9.606 ms |
-| Medium | v2, CRC32 | 37.933 ms | 38.531 ms | 39.180 ms | 39.221 ms |
-
-### Interpretation
-
-- CRC32 increases total load time by about 4.5 times because every byte is checked before the index
-  is parsed.
-- The extra CRC32 time scales with file size: about 2.9 ms for 1.19 MB and 29.9 ms for 11.89 MB.
-- Even with the check, loading remains about 3.7–3.8 times faster than rebuilding the index.
-- The four-byte size increase is negligible. The main cost is reading and checking the complete
-  file.
-- Checking before parsing is intentional: a damaged file is rejected before its stored counts and
-  lengths can cause large allocations.
-
-## Single-Pass Checksum Loading
-
-The loader originally read the complete version 2 file once to verify its CRC32 and then read it
-again to parse the index. After bounded reads were added, counts and lengths could be validated
-safely while parsing. The CRC32 calculation was therefore moved into the parser, removing the
-extra file pass.
+At the time of this experiment, the loader was changed from a checksum pass followed by a parsing
+pass to calculating CRC32 inside the bounded parser. That removed one file pass, but it also deferred
+checksum rejection until after semantic fields had begun allocating memory. The current
+resource-limited loader therefore uses two passes again: integrity validation first, semantic
+allocation second.
 
 The medium profile was measured again with the same seed, Release build, 5 warm-ups, and 30
 iterations:
 
 | Metric | Before | Single pass | Change |
 |---|---:|---:|---:|
-| Warm load v1 | 8.608 ms | 8.338 ms | — |
 | Warm load v2 | 38.531 ms | 33.906 ms | 1.136x faster |
-| CRC32 extra time | 29.923 ms | 25.568 ms | 14.6% lower |
 | Rebuild/load v2 | 3.718x | 4.229x | 13.7% higher |
 
-Single-pass version 2 load ranged from `33.656 ms` to `34.847 ms`, with a `34.660 ms` p95.
-Rankings, scores, and snippets remained unchanged.
+In this historical single-pass run, version 2 load ranged from `33.656 ms` to `34.847 ms`, with a
+`34.660 ms` p95. Rankings, scores, and snippets remained unchanged.
