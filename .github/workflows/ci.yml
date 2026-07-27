@@ -4,19 +4,117 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
+    name: ${{ matrix.compiler }} / ${{ matrix.build_type }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc
+            build_type: Release
+            cc: gcc
+            cxx: g++
+            benchmarks: ON
+          - compiler: clang
+            build_type: Debug
+            cc: clang
+            cxx: clang++
+            benchmarks: OFF
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Configure CMake
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Configure
+        run: >-
+          cmake -S . -B build
+          -DBUILD_TESTING=ON
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DMINI_SEARCH_BUILD_BENCHMARKS=${{ matrix.benchmarks }}
+          -DMINI_SEARCH_WARNINGS_AS_ERRORS=ON
 
       - name: Build
-        run: cmake --build build
+        run: cmake --build build --parallel 2
 
-      - name: Run tests
+      - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      - name: Benchmark smoke test
+        if: matrix.benchmarks == 'ON'
+        run: ./build/search_benchmarks small --warmup 1 --iterations 3 --cold-load
+
+  sanitizers:
+    name: ASan and UBSan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CC: clang
+      CXX: clang++
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Configure
+        run: cmake --preset sanitizers
+
+      - name: Build
+        run: cmake --build --preset sanitizers --parallel 2
+
+      - name: Test
+        run: ctest --preset sanitizers
+
+  format:
+    name: clang-format
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install clang-format
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang-format
+
+      - name: Check formatting
+        run: >-
+          clang-format --dry-run --Werror
+          src/*.cpp src/*.hpp tests/*.cpp benchmarks/*.cpp benchmarks/*.hpp
+
+  static-analysis:
+    name: clang-tidy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CC: clang
+      CXX: clang++
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install clang-tidy
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang-tidy
+
+      - name: Configure
+        run: cmake --preset tidy
+
+      - name: Build with clang-tidy
+        run: cmake --build --preset tidy --parallel 2

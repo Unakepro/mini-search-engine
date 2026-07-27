@@ -3,9 +3,9 @@
 #include <cstddef>
 #include <string>
 
+using DocumentId = std::size_t;
 
 struct Document {
-    std::size_t id;
     std::string path;
     std::string title;
     std::string body;
