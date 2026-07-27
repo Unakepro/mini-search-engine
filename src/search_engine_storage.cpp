@@ -615,8 +615,8 @@ std::uint64_t read_resource_string_length(index_storage::BoundedReader& reader,
 }
 
 struct VerifiedIndexFile {
-    VerifiedIndexFile(FileDescriptor descriptor, std::uint64_t file_size)
-        : descriptor(std::move(descriptor)), buffer(this->descriptor.get(), file_size),
+    VerifiedIndexFile(FileDescriptor owned_descriptor, std::uint64_t file_size)
+        : descriptor(std::move(owned_descriptor)), buffer(this->descriptor.get(), file_size),
           input(&buffer) {}
 
     FileDescriptor descriptor;

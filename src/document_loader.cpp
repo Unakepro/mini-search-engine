@@ -385,8 +385,7 @@ std::vector<Document> load_documents_impl(const std::string& docs_dir, const Res
             const auto title = entry.path().filename().string();
             const auto stored_path_bytes =
                 size_for_resource_accounting(stored_path.size(), "max_path_bytes");
-            const auto title_bytes =
-                size_for_resource_accounting(title.size(), "max_title_bytes");
+            const auto title_bytes = size_for_resource_accounting(title.size(), "max_title_bytes");
 
             enforce_resource_limit("max_path_bytes", stored_path_bytes, limits.max_path_bytes);
             enforce_resource_limit("max_title_bytes", title_bytes, limits.max_title_bytes);

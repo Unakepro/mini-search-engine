@@ -351,8 +351,7 @@ TEST_CASE("Document discovery enforces metadata limits before opening document b
 
     require_limit_error(
         [&] {
-            static_cast<void>(
-                load_documents_for_testing(directory.path().string(), limits, hooks));
+            static_cast<void>(load_documents_for_testing(directory.path().string(), limits, hooks));
         },
         "max_metadata_bytes", first_exceeded_value, metadata_per_file);
     CHECK(opened_document_count == 0);
