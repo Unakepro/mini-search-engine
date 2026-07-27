@@ -1,9 +1,8 @@
 #include "benchmark_options.hpp"
 #include "benchmark_statistics.hpp"
 #include "corpus_generator.hpp"
-#include "index_format.hpp"
-#include "index_storage.hpp"
 #include "search_engine.hpp"
+#include "terminal_output.hpp"
 
 #include <array>
 #include <bit>
@@ -13,7 +12,6 @@
 #include <exception>
 #include <fcntl.h>
 #include <filesystem>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <span>
@@ -139,34 +137,6 @@ std::string_view cold_load_method() {
 #else
     return "unsupported";
 #endif
-}
-
-void make_version_one_index(const std::filesystem::path& source,
-                            const std::filesystem::path& destination) {
-    std::filesystem::copy_file(source, destination,
-                               std::filesystem::copy_options::overwrite_existing);
-
-    const auto file_size = std::filesystem::file_size(destination);
-
-    if (file_size < index_format::checksum_size) {
-        throw std::runtime_error("Saved index is too small");
-    }
-
-    std::filesystem::resize_file(destination, file_size - index_format::checksum_size);
-
-    std::fstream index_file(destination, std::ios::binary | std::ios::in | std::ios::out);
-
-    if (!index_file) {
-        throw std::runtime_error("Version one benchmark index cannot be opened");
-    }
-
-    index_file.seekp(static_cast<std::streamoff>(index_format::magic.size()), std::ios::beg);
-    index_storage::write_uint32(index_file, index_format::version_without_checksum);
-    index_file.close();
-
-    if (!index_file) {
-        throw std::runtime_error("Version one benchmark index cannot be finalized");
-    }
 }
 
 struct QueryScenario {
@@ -439,14 +409,9 @@ int run_benchmark(const BenchmarkOptions& options) {
     const auto persistence_validation_results =
         query_engine.search(std::string(benchmark_common_term), indexing_validation_top_k);
 
-    TemporaryIndexFile index_file{"v2"};
-    TemporaryIndexFile version_one_index_file{"v1"};
+    TemporaryIndexFile index_file{"v3"};
     const auto saving_samples = measure_saving(query_engine, options, index_file.path());
     const auto index_file_bytes = std::filesystem::file_size(index_file.path());
-    make_version_one_index(index_file.path(), version_one_index_file.path());
-    const auto version_one_file_bytes = std::filesystem::file_size(version_one_index_file.path());
-    const auto version_one_loading_samples =
-        measure_loading(options, version_one_index_file.path(), persistence_validation_results);
     const auto loading_samples =
         measure_loading(options, index_file.path(), persistence_validation_results);
     std::vector<double> cold_loading_samples;
@@ -470,13 +435,9 @@ int run_benchmark(const BenchmarkOptions& options) {
 
     const auto indexing_summary = summarize_benchmark_samples(indexing_samples);
     const auto saving_summary = summarize_benchmark_samples(saving_samples);
-    const auto version_one_loading_summary =
-        summarize_benchmark_samples(version_one_loading_samples);
     const auto loading_summary = summarize_benchmark_samples(loading_samples);
     const auto generation_ms = elapsed_milliseconds(generation_start, generation_end);
     const auto rebuild_to_load_ratio = indexing_summary.median / loading_summary.median;
-    const auto checksum_load_overhead = loading_summary.median / version_one_loading_summary.median;
-    const auto checksum_extra_ms = loading_summary.median - version_one_loading_summary.median;
 
     std::cout << std::fixed << std::setprecision(3);
     std::cout << "Mini Search Engine benchmark\n\n";
@@ -493,19 +454,15 @@ int run_benchmark(const BenchmarkOptions& options) {
     std::cout << "  Result checksum: " << indexing_validation_checksum << "\n\n";
     print_summary("Index save", saving_summary);
     std::cout << "  Index file bytes: " << index_file_bytes << "\n\n";
-    print_summary("Index load v1 (no checksum)", version_one_loading_summary);
-    std::cout << "  Index file bytes: " << version_one_file_bytes << "\n\n";
-    print_summary("Index load v2 (CRC32)", loading_summary);
+    print_summary("Index load v3 (analyzer v1, CRC32)", loading_summary);
     std::cout << "  Index file bytes: " << index_file_bytes << '\n';
     std::cout << "  Validation results: " << persistence_validation_results.size() << '\n';
     std::cout << "  Result checksum: " << result_checksum(persistence_validation_results) << '\n';
-    std::cout << "  Checksum median overhead: " << checksum_extra_ms << " ms ("
-              << checksum_load_overhead << "x total load time)\n";
     std::cout << "  Rebuild/load median ratio: " << rebuild_to_load_ratio << "x\n\n";
 
     if (options.cold_load_requested) {
         const auto cold_loading_summary = summarize_benchmark_samples(cold_loading_samples);
-        print_summary("Index cold load v2 (CRC32)", cold_loading_summary);
+        print_summary("Index cold load v3 (analyzer v1, CRC32)", cold_loading_summary);
         std::cout << "  Cache method: " << cold_load_method() << '\n';
         std::cout << "  Rebuild/cold-load median ratio: "
                   << indexing_summary.median / cold_loading_summary.median << "x\n\n";
@@ -518,8 +475,9 @@ int run_benchmark(const BenchmarkOptions& options) {
 } // namespace
 
 int main(int argc, char* argv[]) {
-    const std::string_view program_name =
+    const std::string_view raw_program_name =
         argc > 0 && argv[0] != nullptr ? argv[0] : "search_benchmarks";
+    const auto program_name = escape_for_terminal(raw_program_name);
 
     try {
         const auto options = parse_benchmark_options(collect_arguments(argc, argv));
@@ -531,11 +489,11 @@ int main(int argc, char* argv[]) {
 
         return run_benchmark(options);
     } catch (const std::invalid_argument& error) {
-        std::cerr << "Error: " << error.what() << "\n\n";
+        std::cerr << "Error: " << escape_for_terminal(error.what()) << "\n\n";
         std::cerr << benchmark_usage(program_name);
         return 2;
     } catch (const std::exception& error) {
-        std::cerr << "Error: " << error.what() << '\n';
+        std::cerr << "Error: " << escape_for_terminal(error.what()) << '\n';
         return 1;
     } catch (...) {
         std::cerr << "Error: unknown failure\n";

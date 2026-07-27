@@ -128,7 +128,7 @@ std::string cli_usage(std::string_view program_name) {
            "Options:\n"
            "  --docs <directory>  Directory containing .md and .txt documents\n"
            "  --index <file>       Load an existing index without rebuilding it\n"
-           "  --save-index <file>  Save the index built from --docs\n"
+           "  --save-index <file>  Save the index to a .mse file\n"
            "  --query <text>       Search query\n"
            "  --top <number>       Maximum results to return (default: 10)\n"
            "  --benchmark          Print loading, indexing, and query timings\n"

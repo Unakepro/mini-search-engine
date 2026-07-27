@@ -209,3 +209,24 @@ TEST_CASE("bounded reader updates CRC32 while parsing fields") {
     CHECK(reader.remaining_bytes() == 0);
     CHECK(checksum.value() == expected);
 }
+
+TEST_CASE("bounded split-string reads include payload bytes in CRC32") {
+    std::ostringstream output;
+    index_storage::write_string(output, "cat");
+
+    const auto serialized = output.str();
+    std::istringstream expected_input{serialized};
+    const auto expected = index_storage::calculate_crc32(
+        expected_input, static_cast<std::uint64_t>(serialized.size()));
+
+    std::istringstream input{serialized};
+    index_storage::Crc32 checksum;
+    index_storage::BoundedReader reader(input, static_cast<std::uint64_t>(serialized.size()),
+                                        &checksum);
+
+    const auto length = reader.read_uint64();
+    CHECK(length == 3);
+    CHECK(reader.read_string_bytes(length) == "cat");
+    CHECK(reader.remaining_bytes() == 0);
+    CHECK(checksum.value() == expected);
+}

@@ -145,6 +145,55 @@ std::string index_storage::BoundedReader::read_string(std::uint64_t max_length) 
     return result;
 }
 
+std::string index_storage::BoundedReader::read_string_bytes(std::uint64_t length) {
+    const auto size = checked_string_size(length, length);
+
+    consume(length);
+    auto result = read_string_data(input_, size);
+
+    if (checksum_ != nullptr) {
+        checksum_->update(result);
+    }
+
+    return result;
+}
+
+void index_storage::BoundedReader::skip_bytes(std::uint64_t length) {
+    consume(length);
+
+    if (checksum_ == nullptr) {
+        if (!std::in_range<std::streamoff>(length)) {
+            throw std::runtime_error("Index field is too large to skip");
+        }
+
+        input_.seekg(static_cast<std::streamoff>(length), std::ios::cur);
+
+        if (!input_) {
+            throw std::runtime_error("Unexpected end while skipping index field");
+        }
+
+        return;
+    }
+
+    constexpr std::size_t buffer_size = std::size_t{64} * std::size_t{1024};
+    std::array<char, buffer_size> buffer{};
+    auto remaining = length;
+
+    while (remaining > 0) {
+        const auto chunk_size =
+            static_cast<std::size_t>(std::min<std::uint64_t>(remaining, buffer.size()));
+        const auto stream_size = static_cast<std::streamsize>(chunk_size);
+        input_.read(buffer.data(), stream_size);
+
+        if (input_.gcount() != stream_size) {
+            throw std::runtime_error("Unexpected end while skipping index field");
+        }
+
+        checksum_->update(std::string_view(buffer.data(), chunk_size));
+        remaining -= static_cast<std::uint64_t>(chunk_size);
+    }
+}
+
 std::uint64_t index_storage::BoundedReader::remaining_bytes() const {
     return remaining_bytes_;
 }

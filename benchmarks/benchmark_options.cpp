@@ -90,6 +90,6 @@ std::string benchmark_usage(std::string_view program_name) {
            "Options:\n"
            "  --warmup <count>     Unmeasured runs before each benchmark (default: 5)\n"
            "  --iterations <count> Measured runs used for statistics (default: 30)\n"
-           "  --cold-load          Measure v2 loads with the filesystem cache bypassed\n"
+           "  --cold-load          Measure v3 loads with the filesystem cache bypassed\n"
            "  --help               Show this help message\n";
 }

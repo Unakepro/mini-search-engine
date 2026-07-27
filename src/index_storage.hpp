@@ -32,6 +32,8 @@ class BoundedReader {
     std::uint32_t read_uint32();
     std::uint64_t read_uint64();
     std::string read_string(std::uint64_t max_length);
+    std::string read_string_bytes(std::uint64_t length);
+    void skip_bytes(std::uint64_t length);
 
     [[nodiscard]] std::uint64_t remaining_bytes() const;
 };
